@@ -7,9 +7,9 @@
  * - Senha recusada ou conta bloqueada travam novos logins até a pessoa agir
  *   (corrigir a senha muda a impressão digital da credencial e destrava).
  * - Outras falhas de login esperam um intervalo crescente (1, 2, 4… até 60 minutos).
- * - Nada de credencial em log, erro ou arquivo: o estado guarda só um hash curto do login.
+ * - Nada de credencial em log, erro ou arquivo: o estado guarda só uma derivação scrypt curta do login.
  */
-import { createHash } from "node:crypto";
+import { scryptSync } from "node:crypto";
 import { chmod, mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import {
@@ -32,7 +32,7 @@ export interface Credentials {
 }
 
 export interface SessionState {
-  /** Hash curto de usuário+senha+endereço: muda quando a credencial muda. */
+  /** Derivação scrypt curta de usuário+senha+endereço: muda quando a credencial muda. */
   fingerprint: string;
   cookies: Record<string, string>;
   loginAttempts: number[];
@@ -51,11 +51,13 @@ const HOUR = 60 * 60 * 1000;
 const MAX_BACKOFF = HOUR;
 const BASE_BACKOFF = 60 * 1000;
 
+/**
+ * Impressão digital da credencial, guardada no arquivo de estado para saber se a senha mudou.
+ * Usa scrypt (lento de propósito) para que o arquivo não sirva para adivinhar a senha offline.
+ */
 export function fingerprint(creds: Credentials, baseUrl: string): string {
-  return createHash("sha256")
-    .update(`${baseUrl}\n${creds.username}\n${creds.password}`)
-    .digest("hex")
-    .slice(0, 16);
+  const salt = `sigaa-ufal-mcp\n${baseUrl}\n${creds.username}`;
+  return scryptSync(creds.password, salt, 12).toString("hex");
 }
 
 export function emptyState(fp: string): SessionState {
