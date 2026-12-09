@@ -446,6 +446,11 @@ describe("achados da revisão", () => {
       ["Lista B", "Descrição B", true],
     ]);
   });
+  it("tarefas: cabeçalho com <td> dentro de <thead> não vira tarefa", () => {
+    const html = `<table class="listing"><thead><tr><td></td><td>Título</td><td>Período</td><td>Nota</td></tr></thead><tbody>
+      <tr><td></td><td>Lista C</td><td>de 01/11/2026 até 05/11/2026</td><td>Sim</td></tr></tbody></table>`;
+    expect(parseTarefas(html).map((t) => t.titulo)).toEqual(["Lista C"]);
+  });
   it("boletim sem thead não vira disciplina falsa", () => {
     const html = `<table class="tabelaRelatorio"><caption>2026.1</caption>
       <tr><td>Disciplina</td><td>Situação</td></tr>

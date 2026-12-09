@@ -42,7 +42,8 @@ export interface SessionState {
   loginAttempts: number[];
   consecutiveFailures: number;
   retryAfter: number | null;
-  locked: { reason: string; at: number } | null;
+  /** `vinculo`: trava por matrícula/vínculo, que some quando a matrícula pedida muda. */
+  locked: { reason: string; at: number; kind?: "vinculo" } | null;
 }
 
 export interface SessionOptions {
@@ -128,8 +129,12 @@ export class SigaaSession {
       const salt = typeof saved.salt === "string" && /^[0-9a-f]{32}$/.test(saved.salt) ? saved.salt : null;
       if (salt && saved.fingerprint === fingerprint(this.creds, this.http.baseUrl, salt)) {
         this.state = { ...this.state, ...saved };
-        // Vínculo pedido mudou: a sessão salva pode ser de outro curso. Descarta os cookies (a trava fica).
-        if ((saved.matricula ?? "") !== (this.creds.matricula ?? "")) this.state.cookies = {};
+        // Vínculo pedido mudou: a sessão salva pode ser de outro curso. Descarta os cookies. Só a trava
+        // de vínculo é liberada; senha inválida e bloqueio do SIGAA continuam travados.
+        if ((saved.matricula ?? "") !== (this.creds.matricula ?? "")) {
+          this.state.cookies = {};
+          if (this.state.locked?.kind === "vinculo") this.state.locked = null;
+        }
       } else if (Array.isArray(saved.loginAttempts)) {
         // Credencial nova: libera a trava, mas mantém a contagem de logins da última hora.
         this.state.loginAttempts = saved.loginAttempts;
@@ -150,7 +155,7 @@ export class SigaaSession {
     this.state.matricula = this.creds.matricula ?? "";
     const now = this.now();
     this.state.loginAttempts = this.state.loginAttempts.filter((t) => now - t < HOUR);
-    await writePrivateAtomic(this.opts.stateFile, JSON.stringify(this.state));
+    await writePrivateAtomic(this.opts.stateFile, JSON.stringify(this.state), true);
   }
 
   /** Garante sessão válida e devolve a página do portal. Faz no máximo um login. */
@@ -201,9 +206,9 @@ export class SigaaSession {
     }
   }
 
-  private async fail(kind: "lock" | "backoff", reason: string): Promise<never> {
-    if (kind === "lock") {
-      this.state.locked = { reason, at: this.now() };
+  private async fail(kind: "lock" | "vinculo" | "backoff", reason: string): Promise<never> {
+    if (kind === "lock" || kind === "vinculo") {
+      this.state.locked = { reason, at: this.now(), ...(kind === "vinculo" ? { kind } : {}) };
     } else {
       this.state.consecutiveFailures++;
       const wait = Math.min(BASE_BACKOFF * 2 ** (this.state.consecutiveFailures - 1), MAX_BACKOFF);
@@ -237,10 +242,10 @@ export class SigaaSession {
         const bond = chooseBond(parseBondChoices(page.text, page.url), this.creds.matricula);
         if (!bond) {
           return this.fail(
-            "lock",
+            "vinculo",
             this.creds.matricula
-              ? "SIGAA_MATRICULA não corresponde a nenhum vínculo da conta"
-              : "nenhum vínculo de discente encontrado (defina SIGAA_MATRICULA)",
+              ? "SIGAA_MATRICULA não corresponde a nenhum vínculo de discente da conta"
+              : "nenhum vínculo de discente encontrado",
           );
         }
         page = await this.http.get(bond.url, page.url);
