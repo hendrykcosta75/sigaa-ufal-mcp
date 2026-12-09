@@ -286,6 +286,28 @@ describe("achados da revisão (sessão e navegação)", () => {
     expect(fake2.logins()).toBe(2);
   });
 
+  it("trava de vínculo some ao corrigir SIGAA_MATRICULA; trava de senha fica", async () => {
+    const fake = fakeSigaa({ afterLogin: "vinculos" });
+    await expect(make(fake, "senha-certa", { SIGAA_MATRICULA: "20980001" }).perfil()).rejects.toThrow(
+      /não corresponde a nenhum vínculo/,
+    );
+    await expect(make(fake, "senha-certa", { SIGAA_MATRICULA: "20980001" }).perfil()).rejects.toThrow(
+      /Login travado/,
+    );
+    await expect(make(fake, "senha-certa", { SIGAA_MATRICULA: "20980000" }).perfil()).resolves.toMatchObject({
+      nome: "ALUNO DE TESTE",
+    });
+    expect(fake.logins()).toBe(2);
+
+    dir = await mkdtemp(join(tmpdir(), "sigaa-test-"));
+    const fake2 = fakeSigaa();
+    await expect(make(fake2, "senha-errada").perfil()).rejects.toThrow(/inválidos/);
+    await expect(make(fake2, "senha-errada", { SIGAA_MATRICULA: "20980000" }).perfil()).rejects.toThrow(
+      /Login travado/,
+    );
+    expect(fake2.logins()).toBe(1);
+  });
+
   it("SIGAA fora do ar não gasta login nem descarta a sessão salva", async () => {
     const fake = fakeSigaa();
     await make(fake).perfil();

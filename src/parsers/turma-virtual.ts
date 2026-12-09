@@ -240,7 +240,7 @@ export function parseTarefas(html: string): Tarefa[] {
     const rows = $(table)
       .find("tr")
       .toArray()
-      .filter((tr) => $(tr).children("td").length > 0);
+      .filter((tr) => $(tr).children("td").length > 0 && !$(tr).closest("thead").length);
     for (let i = 0; i < rows.length; i++) {
       const row = $(rows[i]);
       const cells = row.children("td");

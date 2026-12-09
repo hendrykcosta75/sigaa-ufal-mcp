@@ -27,7 +27,7 @@ export function fileStore(stateFile: string, creds: Credentials, baseUrl: string
         return null;
       }
     },
-    write: (data) => writePrivateAtomic(stateFile, data),
+    write: (data) => writePrivateAtomic(stateFile, data, true),
     fingerprint: (salt) => fingerprint(creds, baseUrl, salt),
   };
 }

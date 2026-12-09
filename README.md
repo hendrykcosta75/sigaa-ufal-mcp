@@ -85,7 +85,7 @@ Todas são de leitura (`readOnlyHint: true`). Onde há o parâmetro `turma`, ele
 | `sigaa_historico`             | Gera o histórico escolar e salva o PDF localmente                                              |
 | `sigaa_comprovante_matricula` | Gera o comprovante (atestado) de matrícula e salva localmente                                  |
 
-Os documentos são gravados em `SIGAA_DOWNLOAD_DIR` com permissão `0600`; a ferramenta devolve o caminho do arquivo, o tipo e o tamanho.
+Os documentos são gravados em `SIGAA_DOWNLOAD_DIR` com permissão `0600` (a permissão da pasta não é alterada); a ferramenta devolve o caminho do arquivo, o tipo e o tamanho.
 
 ## Proteção contra bloqueio de login
 
@@ -95,7 +95,7 @@ O SIGAA bloqueia a conta temporariamente depois de várias tentativas de login. 
 - **Teto de logins.** No máximo `SIGAA_MAX_LOGINS_PER_HOUR` logins por hora (padrão 3).
 - **Nada de laço.** Cada chamada de ferramenta faz no máximo um novo login, e só se a sessão expirou.
 - **Espera crescente.** Depois de uma falha de rede ou página inesperada, espera 1, 2, 4… até 60 minutos antes de tentar de novo.
-- **Trava.** Senha recusada, aviso de bloqueio do SIGAA ou vínculo não encontrado travam o login. Para destravar, corrija o `.env` (trocar a senha muda a “impressão digital” da credencial) ou apague o arquivo `sessao-*.json`, e **reinicie o conector** (o estado é lido uma vez, na partida).
+- **Trava.** Senha recusada, aviso de bloqueio do SIGAA ou vínculo não encontrado travam o login. Para destravar, corrija o `.env` (trocar a senha muda a “impressão digital” da credencial; a trava de vínculo some ao trocar `SIGAA_MATRICULA`) ou apague o arquivo `sessao-*.json`, e **reinicie o conector** (o estado é lido uma vez, na partida).
 - **Ritmo.** Uma requisição por vez, com intervalo mínimo entre elas.
 - **Só o endereço configurado.** O conector exige `https://` e recusa qualquer redirecionamento ou formulário que leve a outro endereço, para o cookie e a senha nunca saírem do SIGAA.
 - **Vínculo certo.** Com mais de um vínculo, entra só no de discente (ou no da `SIGAA_MATRICULA`); se não achar, para em vez de escolher outro. Mudar `SIGAA_MATRICULA` descarta a sessão salva.
