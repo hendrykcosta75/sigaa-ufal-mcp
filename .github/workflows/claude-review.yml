@@ -1,0 +1,39 @@
+name: Revisão automática (Claude)
+
+# Opcional: só roda quando o segredo ANTHROPIC_API_KEY existe no repositório.
+# Não é check obrigatório da main; os checks de CI continuam sendo o portão.
+
+on:
+  pull_request:
+    types: [opened, synchronize, ready_for_review]
+
+permissions:
+  contents: read
+  pull-requests: write
+  id-token: write
+
+jobs:
+  review:
+    if: github.event.pull_request.draft == false && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    env:
+      HAS_KEY: ${{ secrets.ANTHROPIC_API_KEY != '' }}
+    steps:
+      - name: Sem chave configurada
+        if: env.HAS_KEY != 'true'
+        run: echo "ANTHROPIC_API_KEY não configurada; revisão automática pulada."
+      - uses: actions/checkout@v7
+        if: env.HAS_KEY == 'true'
+        with:
+          fetch-depth: 1
+      - uses: anthropics/claude-code-action@v1
+        if: env.HAS_KEY == 'true'
+        with:
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          prompt: |
+            Revise este PR do repositório ${{ github.repository }} (PR #${{ github.event.pull_request.number }}).
+            Foque em: o conector precisa continuar SOMENTE LEITURA; nenhuma credencial ou dado pessoal real
+            em código, teste, fixture ou log; proteções de login (teto por hora, backoff, trava) não podem
+            ser afrouxadas; parsers devem continuar isolados e testados. Seja breve e objetivo, em português.
+            Comente no PR com `gh pr comment`.
+          claude_args: '--allowedTools "Bash(gh pr comment:*),Bash(gh pr diff:*),Bash(gh pr view:*)"'

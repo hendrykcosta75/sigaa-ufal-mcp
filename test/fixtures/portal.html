@@ -1,0 +1,56 @@
+<html><head><title>SIGAA - Portal do Discente</title>
+<script type="text/javascript">
+var menu_form_menu_discente_j_id_jsp_1_2_menu =
+[[null,'Ensino',null,null,null,
+  [null,'Consultar Minhas Notas',null,null,null,'menu_form_menu_discente_j_id_jsp_1_2_menu:A]#{ relatorioNotasAluno.gerarRelatorio }'],
+  [null,'Emitir Atestado de Matrícula',null,null,null,'menu_form_menu_discente_j_id_jsp_1_2_menu:A]#{ portalDiscente.atestadoMatricula }'],
+  [null,'Emitir Histórico',null,null,null,'menu_form_menu_discente_j_id_jsp_1_2_menu:A]#{ portalDiscente.historico }']
+]];
+</script></head><body>
+<form id="menu:form_menu_discente" name="menu:form_menu_discente" method="post" action="/sigaa/portais/discente/discente.jsf" enctype="application/x-www-form-urlencoded">
+  <input type="hidden" name="menu:form_menu_discente" value="menu:form_menu_discente" />
+  <input type="hidden" name="id" value="999" />
+  <input type="hidden" name="jscook_action" />
+  <input type="hidden" name="javax.faces.ViewState" id="javax.faces.ViewState" value="j_id1" />
+</form>
+<div id="portal-discente">
+<div id="info-usuario">
+  <p class="usuario"><span>ALUNO DE TESTE</span></p>
+  <p class="periodo-atual">Semestre atual: <strong>2026.2</strong></p>
+</div>
+<div id="agenda-docente"><table>
+  <tr><td>Matrícula:</td><td>20990000</td></tr>
+  <tr><td>Curso:</td><td>ENGENHARIA SINTÉTICA - BACHARELADO</td></tr>
+  <tr><td>Status:</td><td>ATIVO</td></tr>
+  <tr><td>CPF:</td><td>000.000.000-00</td></tr>
+  <tr><td>E-Mail:</td><td>aluno@exemplo.invalid</td></tr>
+  <tr><td>IRA:</td><td>8,1234</td></tr>
+</table></div>
+<div id="turmas-portal" class="simple-panel"><h4>Turmas do Semestre</h4>
+<table>
+<thead><tr><th>Componente Curricular</th><th>Local</th><th>Horário</th></tr></thead>
+<tbody>
+<tr class="linhaPar"><td class="descricao">
+  <form id="form_acessarTurmaVirtual" name="form_acessarTurmaVirtual" method="post" action="/sigaa/portais/discente/discente.jsf">
+    <input type="hidden" name="form_acessarTurmaVirtual" value="form_acessarTurmaVirtual" />
+    <a href="#" onclick="if(typeof jsfcljs == 'function'){jsfcljs(document.getElementById('form_acessarTurmaVirtual'),{'form_acessarTurmaVirtual:turmaVirtual':'form_acessarTurmaVirtual:turmaVirtual','idTurma':'111'},'');}return false">COMP001 - ALGORITMOS SINTÉTICOS</a>
+    <input type="hidden" name="javax.faces.ViewState" value="j_id1" />
+  </form></td>
+  <td class="info"><center>Bloco Fictício, Sala 1</center></td>
+  <td class="info"><center>24M12</center></td></tr>
+<tr class="linhaImpar"><td class="descricao">
+  <form id="form_acessarTurmaVirtualj_id_1" name="form_acessarTurmaVirtualj_id_1" method="post" action="/sigaa/portais/discente/discente.jsf">
+    <input type="hidden" name="form_acessarTurmaVirtualj_id_1" value="form_acessarTurmaVirtualj_id_1" />
+    <a href="#" onclick="if(typeof jsfcljs == 'function'){jsfcljs(document.getElementById('form_acessarTurmaVirtualj_id_1'),{'form_acessarTurmaVirtualj_id_1:turmaVirtualj_id_1':'form_acessarTurmaVirtualj_id_1:turmaVirtualj_id_1','idTurma':'222'},'');}return false">MATE002 - CÁLCULO DE EXEMPLO</a>
+    <input type="hidden" name="javax.faces.ViewState" value="j_id1" />
+  </form></td>
+  <td class="info"><center>Bloco Fictício, Sala 2</center></td>
+  <td class="info"><center>35T34 6N1</center></td></tr>
+</tbody></table></div>
+<div id="avaliacao-portal" class="simple-panel"><h4>Atividades</h4>
+<table><tbody>
+<tr><td><img src="/sigaa/img/check.png"/></td><td>01/12/2026 (Terça)</td><td><small>ALGORITMOS SINTÉTICOS<br/>Tarefa: Lista 1</small></td></tr>
+<tr><td></td><td>15/12/2026 (Terça) 10:00</td><td><small>CÁLCULO DE EXEMPLO<br/>Avaliação: Prova 2</small></td></tr>
+<tr><td colspan="3">Nenhuma outra atividade</td></tr>
+</tbody></table></div>
+</div></body></html>

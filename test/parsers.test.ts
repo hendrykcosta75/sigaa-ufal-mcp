@@ -1,0 +1,362 @@
+import { describe, expect, it } from "vitest";
+import { BASE, fixture } from "./helpers.js";
+import { clean, normalize, oneLine, parseBrDates, parseNumber } from "../src/parsers/text.js";
+import { decodeHorario } from "../src/parsers/horario.js";
+import { formFromOnclick, loadHtml, parseJsObjectLiteral } from "../src/parsers/jsf.js";
+import { chooseBond, classifyPage, parseBondChoices, parseLoginForm } from "../src/parsers/login.js";
+import {
+  parseAtividadesPortal,
+  parsePerfil,
+  parseTurmasPortal,
+  splitCodigoNome,
+} from "../src/parsers/portal.js";
+import { parseTurmasListagem } from "../src/parsers/turmas.js";
+import {
+  findTurmaMenuForm,
+  isTurmaVirtual,
+  parseFrequencia,
+  parseNoticiaConteudo,
+  parseNoticias,
+  parseNotasTurma,
+  parseTarefas,
+} from "../src/parsers/turma-virtual.js";
+import { listMenuActions, menuActionForm } from "../src/parsers/menu.js";
+import { parseBoletim } from "../src/parsers/boletim.js";
+import { ParseError } from "../src/errors.js";
+
+const PORTAL = `${BASE}/sigaa/portais/discente/discente.jsf`;
+
+describe("text", () => {
+  it("limpa espaços e normaliza rótulos", () => {
+    expect(clean("  a   b \n\n  c  ")).toBe("a b\nc");
+    expect(oneLine("a\nb")).toBe("a b");
+    expect(normalize(" Frequência ")).toBe("frequencia");
+    expect(normalize(undefined)).toBe("");
+  });
+  it("lê números no formato brasileiro", () => {
+    expect(parseNumber("7,5")).toBe(7.5);
+    expect(parseNumber("10")).toBe(10);
+    expect(parseNumber("--")).toBeNull();
+    expect(parseNumber("")).toBeNull();
+  });
+  it("lê datas com e sem hora", () => {
+    expect(parseBrDates("de 01/11/2026 00:00 até 10/11/2026 23:59")).toEqual([
+      "2026-11-01T00:00:00-03:00",
+      "2026-11-10T23:59:00-03:00",
+    ]);
+    expect(parseBrDates("15/12/2026 (Terça)")).toEqual(["2026-12-15"]);
+    expect(parseBrDates(null)).toEqual([]);
+  });
+});
+
+describe("horario", () => {
+  it("decodifica blocos de horário", () => {
+    const slots = decodeHorario("35T34 6N1");
+    expect(slots.map((s) => `${s.dia}/${s.turno}/${s.aulas.join("")}`)).toEqual([
+      "Terça/Tarde/34",
+      "Quinta/Tarde/34",
+      "Sexta/Noite/1",
+    ]);
+    expect(decodeHorario("A definir")).toEqual([]);
+    expect(decodeHorario(undefined)).toEqual([]);
+  });
+});
+
+describe("jsf", () => {
+  it("lê o objeto literal do onclick, com aspas escapadas", () => {
+    expect(parseJsObjectLiteral("'a':'1', 'b\\'c':'2'")).toEqual({ a: "1", "b'c": "2" });
+  });
+  it("monta o formulário de um link jsfcljs", () => {
+    const $ = loadHtml(fixture("portal.html"));
+    const onclick = $("#turmas-portal a").first().attr("onclick")!;
+    const form = formFromOnclick($, onclick, PORTAL);
+    expect(form.action).toBe(PORTAL);
+    expect(form.fields).toMatchObject({
+      form_acessarTurmaVirtual: "form_acessarTurmaVirtual",
+      "javax.faces.ViewState": "j_id1",
+      idTurma: "111",
+    });
+  });
+  it("falha com ParseError quando o onclick não é JSF ou o form não existe", () => {
+    const $ = loadHtml("<form id='x' action='/a'></form>");
+    expect(() => formFromOnclick($, "return false", PORTAL)).toThrow(ParseError);
+    expect(() => formFromOnclick($, "document.getElementById('nao')", PORTAL)).toThrow(/não encontrado/);
+    const $2 = loadHtml("<form id='y'></form>");
+    expect(() => formFromOnclick($2, "document.getElementById('y')", PORTAL)).toThrow(/sem action/);
+  });
+  it("lê checkbox marcado, select e ignora botões", () => {
+    const $ = loadHtml(`<form id="f" action="/x">
+      <input type="checkbox" name="c1" value="s" checked><input type="checkbox" name="c2" value="n">
+      <select name="s"><option value="1">um</option><option value="2" selected>dois</option></select>
+      <select name="s2"><option>único</option></select><select><option>sem nome</option></select>
+      <input type="submit" name="b" value="Ir"><input name="t" value="v"></form>`);
+    const form = formFromOnclick($, "getElementById('f')", PORTAL);
+    expect(form.fields).toEqual({ c1: "s", s: "2", s2: "único", t: "v" });
+  });
+});
+
+describe("login", () => {
+  it("lê o formulário de login com campos ocultos", () => {
+    const form = parseLoginForm(fixture("login.html"), `${BASE}/sigaa/verTelaLogin.do`);
+    expect(form.action).toBe(`${BASE}/sigaa/logar.do;jsessionid=FAKE0001.srv1inst1?dispatch=logOn`);
+    expect(Object.keys(form.fields)).toEqual(
+      expect.arrayContaining(["width", "urlRedirect", "user.login", "user.senha"]),
+    );
+    expect(() => parseLoginForm("<html></html>", BASE)).toThrow(ParseError);
+  });
+  it("classifica páginas", () => {
+    expect(classifyPage(fixture("login.html"), `${BASE}/sigaa/verTelaLogin.do`)).toBe("tela-login");
+    expect(classifyPage(fixture("login-invalido.html"), `${BASE}/sigaa/logar.do`)).toBe("login-invalido");
+    expect(classifyPage(fixture("login-bloqueado.html"), `${BASE}/sigaa/logar.do`)).toBe("login-bloqueado");
+    expect(classifyPage(fixture("vinculos.html"), `${BASE}/sigaa/vinculos.jsf`)).toBe("escolha-vinculo");
+    expect(classifyPage(fixture("portal.html"), PORTAL)).toBe("portal-discente");
+    expect(classifyPage("<html></html>", `${BASE}/sigaa/expirada.jsp`)).toBe("sessao-expirada");
+    expect(classifyPage("<html><body>?</body></html>", `${BASE}/x`)).toBe("desconhecida");
+  });
+  it("escolhe o vínculo de discente, ou o da matrícula pedida", () => {
+    const choices = parseBondChoices(fixture("vinculos.html"), `${BASE}/sigaa/vinculos.jsf`);
+    expect(choices).toHaveLength(3);
+    expect(chooseBond(choices)?.url).toContain("vinculo=2");
+    expect(chooseBond(choices, "20980000")?.url).toContain("vinculo=3");
+    expect(chooseBond(choices, "naoexiste")?.url).toContain("vinculo=2");
+    expect(chooseBond([])).toBeUndefined();
+  });
+});
+
+describe("portal", () => {
+  it("lê perfil sem documentos pessoais", () => {
+    const p = parsePerfil(fixture("portal.html"));
+    expect(p.nome).toBe("ALUNO DE TESTE");
+    expect(p.periodoAtual).toBe("2026.2");
+    expect(p.dados).toEqual({
+      Matrícula: "20990000",
+      Curso: "ENGENHARIA SINTÉTICA - BACHARELADO",
+      Status: "ATIVO",
+      IRA: "8,1234",
+    });
+  });
+  it("perfil vazio não quebra", () => {
+    expect(parsePerfil("<html></html>")).toEqual({ nome: null, periodoAtual: null, dados: {} });
+  });
+  it("lê turmas do semestre com horário decodificado", () => {
+    const turmas = parseTurmasPortal(fixture("portal.html"), PORTAL);
+    expect(turmas.map((t) => [t.codigo, t.nome, t.local, t.horario, t.idTurma])).toEqual([
+      ["COMP001", "ALGORITMOS SINTÉTICOS", "Bloco Fictício, Sala 1", "24M12", "111"],
+      ["MATE002", "CÁLCULO DE EXEMPLO", "Bloco Fictício, Sala 2", "35T34 6N1", "222"],
+    ]);
+    expect(turmas[1]!.horarioDecodificado).toHaveLength(3);
+  });
+  it("aceita turmas sem cabeçalho, achando o horário pelas colunas", () => {
+    const html = `<div id="turmas-portal"><table><tr><td><form id="f" action="/a"></form>
+      <a onclick="getElementById('f'),{'idTurma':'9'}">SEM CODIGO</a></td><td>Sala</td><td>2M1</td></tr>
+      <tr><td><a onclick="getElementById('nao')">X</a></td><td>7T1</td></tr></table></div>`;
+    const turmas = parseTurmasPortal(html, PORTAL);
+    expect(turmas[0]).toMatchObject({ codigo: null, nome: "SEM CODIGO", horario: "2M1", idTurma: "9" });
+    expect(turmas[1]).toMatchObject({ form: null, idTurma: null, horario: "7T1" });
+  });
+  it("separa código e nome", () => {
+    expect(splitCodigoNome("ECOM042 - REDES - TEORIA")).toEqual({
+      codigo: "ECOM042",
+      nome: "REDES - TEORIA",
+    });
+    expect(splitCodigoNome("Seminário livre")).toEqual({ codigo: null, nome: "Seminário livre" });
+  });
+  it("lê atividades do portal", () => {
+    expect(parseAtividadesPortal(fixture("portal.html"))).toEqual([
+      {
+        data: "2026-12-01",
+        turma: "ALGORITMOS SINTÉTICOS",
+        tipo: "Tarefa",
+        titulo: "Lista 1",
+        concluida: true,
+      },
+      {
+        data: "2026-12-15T10:00:00-03:00",
+        turma: "CÁLCULO DE EXEMPLO",
+        tipo: "Avaliação",
+        titulo: "Prova 2",
+        concluida: false,
+      },
+    ]);
+  });
+});
+
+describe("turmas (todos os períodos)", () => {
+  it("lê a listagem com período", () => {
+    const t = parseTurmasListagem(fixture("turmas.html"), `${BASE}/sigaa/portais/discente/turmas.jsf`);
+    expect(t.map((x) => [x.periodo, x.codigo, x.nome, x.idTurma])).toEqual([
+      ["2026.2", "COMP001", "ALGORITMOS SINTÉTICOS (turma 01)", "111"],
+      ["2026.1", "FISI003", "FÍSICA IMAGINÁRIA (turma 02)", "333"],
+    ]);
+    expect(parseTurmasListagem("<html></html>", BASE)).toEqual([]);
+  });
+});
+
+describe("turma virtual", () => {
+  const url = `${BASE}/sigaa/ava/index.jsf`;
+  it("acha itens do menu, com ou sem acento", () => {
+    const html = fixture("turma-virtual.html");
+    expect(isTurmaVirtual(html)).toBe(true);
+    expect(isTurmaVirtual("<html></html>")).toBe(false);
+    expect(findTurmaMenuForm(html, url, ["Frequencia"]).fields).toHaveProperty("formMenu:j_id_jsp_3");
+    expect(findTurmaMenuForm(html, url, ["Notas", "Ver Notas"]).fields).toHaveProperty("formMenu:j_id_jsp_4");
+    expect(() => findTurmaMenuForm(html, url, ["Fóruns"])).toThrow(ParseError);
+  });
+  it("lê notas com unidades, pesos e situação", () => {
+    const n = parseNotasTurma(fixture("notas.html"));
+    expect(n.situacao).toBe("APROVADO");
+    expect(n.faltas).toBe(4);
+    expect(n.avaliacoes).toEqual([
+      {
+        grupo: "Unid. 1",
+        avaliacao: "Prova 1",
+        sigla: "P1",
+        nota: 8,
+        notaTexto: "8,0",
+        peso: 2,
+        notaMaxima: null,
+      },
+      {
+        grupo: "Unid. 1",
+        avaliacao: "Trabalho",
+        sigla: "T1",
+        nota: 9.5,
+        notaTexto: "9,5",
+        peso: 1,
+        notaMaxima: null,
+      },
+      {
+        grupo: "Unid. 2",
+        avaliacao: "Prova 2",
+        sigla: "P2",
+        nota: null,
+        notaTexto: "",
+        peso: null,
+        notaMaxima: 10,
+      },
+    ]);
+    expect(n.resumo).toEqual({
+      "Unid. 1 (média)": "8,5",
+      "Unid. 2 (média)": "-",
+      "Reav.": "",
+      Resultado: "8,5",
+    });
+    expect(JSON.stringify(n)).not.toContain("ALUNO DE TESTE");
+  });
+  it("aceita segunda linha de cabeçalho só com as subcolunas", () => {
+    const html = `<table class="tabelaRelatorio"><thead><tr><th>Nome</th><th colspan="2">Unid. 1</th><th>Sit.</th></tr>
+      <tr><th>P1</th><th>Média</th></tr></thead><tbody><tr><td>X</td><td>5</td><td>6</td><td>REP</td></tr></tbody></table>`;
+    const n = parseNotasTurma(html);
+    expect(n.avaliacoes[0]).toMatchObject({ avaliacao: "P1", nota: 5 });
+    expect(n.resumo).toEqual({ "Unid. 1 (média)": "6" });
+    expect(n.situacao).toBe("REP");
+  });
+  it("erros claros em página de notas inesperada", () => {
+    expect(() => parseNotasTurma("<html></html>")).toThrow(ParseError);
+    expect(() =>
+      parseNotasTurma("<table class='tabelaRelatorio'><thead><tr><th>A</th></tr></thead></table>"),
+    ).toThrow(/sem linha/);
+  });
+  it("lê frequência", () => {
+    expect(parseFrequencia(fixture("frequencia.html"))).toEqual({
+      aulas: [
+        { data: "2026-09-02", registro: "Presente", faltas: 0 },
+        { data: "2026-09-04", registro: "2 Falta(s)", faltas: 2 },
+        { data: "2026-09-09", registro: "Não Informada", faltas: null },
+      ],
+      totalFaltas: 2,
+      maximoFaltas: 18,
+    });
+    expect(parseFrequencia("<html></html>")).toEqual({ aulas: [], totalFaltas: null, maximoFaltas: null });
+  });
+  it("lê notícias e o corpo de uma notícia", () => {
+    const n = parseNoticias(fixture("noticias.html"), url);
+    expect(n.map((x) => [x.titulo, x.data, x.form?.fields.id])).toEqual([
+      ["Aula remota na sexta", "2026-11-10T14:30:00-03:00", "501"],
+      ["Gabarito publicado", "2026-11-01", "502"],
+    ]);
+    expect(parseNoticiaConteudo(fixture("noticia.html"))).toBe(
+      "A aula de sexta será remota.\nLink no fórum.",
+    );
+    expect(parseNoticiaConteudo("<div id='conteudo'>Só texto</div>")).toBe("Só texto");
+  });
+  it("lê tarefas individuais e em grupo", () => {
+    expect(parseTarefas(fixture("tarefas.html"))).toEqual([
+      {
+        titulo: "Lista 1",
+        descricao: "Resolver os exercícios do capítulo 1.",
+        inicio: "2026-11-01T00:00:00-03:00",
+        fim: "2026-11-10T23:59:00-03:00",
+        valeNota: true,
+        emGrupo: false,
+        enviada: true,
+      },
+      {
+        titulo: "Relatório",
+        descricao: "Relatório curto.",
+        inicio: "2026-11-15T08:00:00-03:00",
+        fim: "2026-11-30T23:59:00-03:00",
+        valeNota: false,
+        emGrupo: false,
+        enviada: false,
+      },
+      {
+        titulo: "Projeto",
+        descricao: "Projeto final em trio.",
+        inicio: "2026-12-01T00:00:00-03:00",
+        fim: "2026-12-20T23:59:00-03:00",
+        valeNota: true,
+        emGrupo: true,
+        enviada: false,
+      },
+    ]);
+  });
+});
+
+describe("menu do portal", () => {
+  it("lista ações JSCookMenu e monta o POST do item", () => {
+    const html = fixture("portal.html");
+    expect(listMenuActions(html)).toHaveLength(3);
+    const form = menuActionForm(html, PORTAL, [/historico/i], "Histórico");
+    expect(form.action).toBe(PORTAL);
+    expect(form.fields).toMatchObject({
+      "menu:form_menu_discente": "menu:form_menu_discente",
+      jscook_action: "menu_form_menu_discente_j_id_jsp_1_2_menu:A]#{ portalDiscente.historico }",
+      "javax.faces.ViewState": "j_id1",
+    });
+  });
+  it("tenta os padrões em ordem e falha com ParseError", () => {
+    const html = fixture("portal.html");
+    expect(menuActionForm(html, PORTAL, [/naoexiste/, /atestado/i], "x").fields.jscook_action).toContain(
+      "atestadoMatricula",
+    );
+    expect(() => menuActionForm(html, PORTAL, [/naoexiste/], "x")).toThrow(ParseError);
+    expect(() => menuActionForm("'m_menu:A]#{ a.historico }'", PORTAL, [/historico/], "x")).toThrow(
+      /menu do portal/,
+    );
+  });
+});
+
+describe("boletim", () => {
+  it("lê disciplinas por período, com e sem coluna de código", () => {
+    const b = parseBoletim(fixture("boletim.html"));
+    expect(b.map((p) => p.periodo)).toEqual(["2026.1", "2026.2"]);
+    expect(b[0]!.disciplinas[1]).toEqual({
+      codigo: "QUIM004",
+      disciplina: "QUÍMICA INVENTADA",
+      situacao: "REPROVADO",
+      colunas: {
+        Código: "QUIM004",
+        Disciplina: "QUÍMICA INVENTADA",
+        "Unid. 1": "3,0",
+        "Unid. 2": "4,0",
+        "Rec.": "5,0",
+        Resultado: "4,5",
+        Faltas: "10",
+        Situação: "REPROVADO",
+      },
+    });
+    expect(b[1]!.disciplinas[0]).toMatchObject({ codigo: "COMP001", disciplina: "ALGORITMOS SINTÉTICOS" });
+    expect(parseBoletim("<table class='listagem'><tr><td><table></table></td></tr></table>")).toEqual([]);
+  });
+});
