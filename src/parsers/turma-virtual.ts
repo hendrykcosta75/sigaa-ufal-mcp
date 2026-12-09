@@ -52,10 +52,10 @@ export function parseNotasTurma(html: string): NotasTurma {
   const $ = loadHtml(html);
   const table = $("table.tabelaRelatorio").first();
   if (!table.length) {
-    const aviso = $("#painel-erros li, ul.warning li, ul.info li")
+    const aviso = $("#painel-erros li")
       .toArray()
       .map((li) => oneLine($(li).text()))
-      .find((t) => /\bnotas?\b/.test(normalize(t)));
+      .find((t) => t.length <= 300 && /\bnotas?\b/.test(normalize(t)));
     if (aviso) return { avaliacoes: [], situacao: null, faltas: null, resumo: {}, aviso };
     throw new ParseError("Tabela de notas não encontrada.");
   }

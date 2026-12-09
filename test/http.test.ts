@@ -139,7 +139,7 @@ describe("decodificação de texto", () => {
     expect(decodeBody(Uint8Array.from([0xc3, 0xa3]), 'text/html; charset="UTF-8"')).toBe("ã");
     expect(decodeBody(bytes, "application/pdf")).toBe("");
   });
-  it("cai para ISO-8859-1 puro com charset desconhecido", () => {
+  it("cai para windows-1252 com charset desconhecido", () => {
     expect(decodeBody(Uint8Array.from([0x6e, 0xe3, 0x6f]), "text/html; charset=x-inexistente")).toBe("não");
     expect(decodeLatin1(Uint8Array.from([0x25, 0x50, 0x44, 0x46, 0x2d]))).toBe("%PDF-");
   });

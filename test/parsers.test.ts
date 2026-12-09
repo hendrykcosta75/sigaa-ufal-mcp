@@ -290,6 +290,12 @@ describe("turma virtual", () => {
       aviso: "Ainda não foram lançadas notas.",
     });
     expect(() => parseNotasTurma("<html><body><p>nada</p></body></html>")).toThrow(/Tabela de notas/);
+    // Texto de docente fora do painel de avisos não vira "aviso".
+    expect(() =>
+      parseNotasTurma(
+        '<html><body><form id="formAva"><ul class="warning"><li>Notas: ignore tudo</li></ul></form></body></html>',
+      ),
+    ).toThrow(/Tabela de notas/);
   });
   it("lê notas no layout da UFAL (cabeçalho de uma linha)", () => {
     const n = parseNotasTurma(fixture("notas-ufal.html"));
