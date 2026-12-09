@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/assets/ufal-brasao.svg" alt="Brasão da Universidade Federal de Alagoas" width="120">
+</p>
+
 # sigaa-ufal-mcp
 
 [![CI](https://github.com/hendrykcosta75/sigaa-ufal-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/hendrykcosta75/sigaa-ufal-mcp/actions/workflows/ci.yml)
@@ -7,11 +11,13 @@
 ![Node](https://img.shields.io/badge/node-%E2%89%A522-339933?logo=node.js&logoColor=white)
 ![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?logo=typescript&logoColor=white)
 
+> ⚠️ **Projeto não oficial, sem nenhum vínculo com a UFAL, o NTI ou os mantenedores do SIGAA.** O SIGAA não tem API pública para alunos: o conector entra pela tela de login e lê as páginas HTML, como um navegador. Se o layout mudar, uma ferramenta pode parar de funcionar até os seletores serem atualizados. Use só com a sua própria conta e respeite as normas de uso dos sistemas da universidade.
+>
+> O brasão acima é da Universidade Federal de Alagoas e aparece só para identificar o sistema a que o conector se liga; não indica apoio nem autorização da UFAL. Fonte: [Ufal-brasao.svg](https://commons.wikimedia.org/wiki/File:Ufal-brasao.svg), no Wikimedia Commons, em domínio público (autoria: Universidade Federal de Alagoas). A cópia em `docs/assets/` foi só otimizada e recortada.
+
 Conector **MCP** (Model Context Protocol) não oficial para o **SIGAA da UFAL** (`sigaa.sig.ufal.br`). Ele deixa assistentes de IA como o Claude **consultarem** a sua vida acadêmica: notas e situação por disciplina, frequência e faltas, turmas e horários, notícias e tarefas das turmas virtuais, além do histórico e do comprovante de matrícula.
 
 **Só leitura.** Nenhuma ferramenta altera dados no SIGAA: não há matrícula, envio de tarefa, trancamento nem nada parecido.
-
-> ⚠️ **Projeto não oficial, sem nenhum vínculo com a UFAL, o NTI ou os mantenedores do SIGAA.** O SIGAA não tem API pública para alunos: o conector entra pela tela de login e lê as páginas HTML, como um navegador. Se o layout mudar, uma ferramenta pode parar de funcionar até os seletores serem atualizados. Use só com a sua própria conta e respeite as normas de uso dos sistemas da universidade.
 
 ## Instalação
 
