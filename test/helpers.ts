@@ -83,7 +83,9 @@ export function fakeSigaa(opts: FakeOptions = {}) {
         });
       }
       if (action.includes("atestadoMatricula"))
-        return html("<html><body>Atestado de matrícula</body></html>");
+        return html(
+          '<html><head><link href="/sigaa/css/atestado_matricula.css"></head><body><div id="relatorio"><h3>Atestado de Matr&iacute;cula</h3></div></body></html>',
+        );
       return html("<html><body>Comportamento Inesperado!</body></html>");
     }
     if (url.pathname === "/sigaa/portais/discente/turmas.jsf") return html(fixture("turmas.html"));

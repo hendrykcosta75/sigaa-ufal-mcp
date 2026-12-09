@@ -66,6 +66,18 @@ claude mcp add sigaa-ufal -- node --env-file=/caminho/para/sigaa-ufal-mcp/.env /
 
 Qualquer outro cliente MCP que fale **stdio** funciona do mesmo jeito.
 
+### Executor
+
+O núcleo (`src/executor-entry.ts`) não usa nada do Node, então também roda como app do Executor. Nesse modo:
+
+- a senha entra pelo **link seguro de conexão** do Executor, nunca pelo chat nem pelo código;
+- a sessão e o controle de logins ficam no cache da conta do Executor, não em disco;
+- histórico e comprovante voltam em base64 (com `tipo` HTML ou PDF), em vez de um caminho local.
+
+Para gerar o pacote: `npm run bundle:executor` (sai em `dist-executor/sigaa-core.js`).
+
+> Publicar uma versão nova do app pode zerar o cache da conta. Aí a próxima chamada faz **um** login novo; evite publicar várias versões seguidas enquanto testa com a conta real.
+
 ## Ferramentas
 
 Todas são de leitura (`readOnlyHint: true`). Onde há o parâmetro `turma`, ele aceita uma turma **do período atual**: o código (`COMP001`), parte do nome ou o `idTurma` devolvido por `sigaa_turmas` (sem `todos_periodos`).
@@ -114,7 +126,9 @@ As páginas em `test/fixtures/` são **sintéticas**: imitam a estrutura do SIGA
 
 ## Limitações
 
-- **Layout ainda não validado na UFAL.** Os parsers foram escritos a partir da estrutura pública do SIGAA (o mesmo sistema da UFRN) e de páginas sintéticas. A primeira rodada com uma conta real pode exigir ajustes de seletores.
+- **Layout validado na UFAL em dezembro de 2026**, com uma conta real e só leitura. As fixtures continuam sintéticas. Se o NTI mudar as telas, algum seletor pode precisar de ajuste.
+- **Frequência só em resumo.** Na UFAL a página da turma mostra presenças, aulas registradas, aulas previstas e percentual, sem a lista aula a aula. O total de faltas e o limite (25% das aulas previstas) são calculados a partir desse resumo.
+- **Turma sem notas lançadas.** `sigaa_notas_turma` devolve a lista vazia e o aviso do SIGAA (ex.: “Ainda não foram lançadas notas.”).
 - **Horários sem relógio.** O código `24M12` vira “segunda e quarta, manhã, aulas 1 e 2”. O horário exato de cada aula muda entre campi e não é inventado.
 - **Documentos em arquivo local.** Histórico e comprovante são salvos no disco de quem roda o conector; o cliente recebe o caminho, não o PDF.
 - **Uma conta e uma sessão por vez.** Não há suporte a várias contas no mesmo processo.

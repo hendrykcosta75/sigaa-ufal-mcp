@@ -21,7 +21,7 @@ import { menuActionForm } from "./parsers/menu.js";
 import { parseBoletim } from "./parsers/boletim.js";
 import { normalize } from "./parsers/text.js";
 import { ParseError, SessionExpiredError, SigaaError } from "./errors.js";
-import type { JsfForm } from "./parsers/jsf.js";
+import { loadHtml, type JsfForm } from "./parsers/jsf.js";
 
 export type TurmaPublica = Omit<TurmaResumo, "form">;
 
@@ -135,8 +135,12 @@ export class SigaaClient {
   private async abrirTurma(portal: HttpResponse, turma: string, menu?: string[]): Promise<HttpResponse> {
     const turmas = parseTurmasPortal(portal.text, portal.url);
     const alvo = resolveTurma(turmas, turma);
-    // Só abre o link se ele for mesmo de turma (tem idTurma): nunca outro botão da linha.
-    if (!alvo.form || !alvo.form.fields["idTurma"]) {
+    // Só abre o link se ele for mesmo de turma virtual: nunca outro botão da linha.
+    const ehTurma =
+      !!alvo.form &&
+      (!!alvo.form.fields["idTurma"] ||
+        Object.keys(alvo.form.fields).some((k) => /^form_acessarTurmaVirtual/.test(k)));
+    if (!alvo.form || !ehTurma) {
       throw new SigaaError(`A turma "${alvo.nome}" não tem link de turma virtual no portal.`);
     }
     let page = await this.submit(alvo.form, portal.url);
@@ -226,7 +230,7 @@ export class SigaaClient {
       const form = menuActionForm(portal.text, portal.url, patterns, what);
       const page = await this.submit(form, portal.url);
       const pdf = /pdf/i.test(page.contentType) || decodeLatin1(page.body.subarray(0, 5)) === "%PDF-";
-      if (!pdf && !marca.test(normalize(page.text))) {
+      if (!pdf && !marca.test(normalize(loadHtml(page.text)("body").text()))) {
         throw new ParseError(`O SIGAA não devolveu o documento "${what}".`);
       }
       const stamp = new Date((this.config.now ?? Date.now)()).toISOString().slice(0, 10);

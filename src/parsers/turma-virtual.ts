@@ -41,6 +41,8 @@ export interface NotasTurma {
   faltas: number | null;
   /** Colunas de resumo (Resultado, Média, Recuperação…) por rótulo. */
   resumo: Record<string, string>;
+  /** Aviso do SIGAA quando a turma ainda não tem notas (ex.: "Ainda não foram lançadas notas."). */
+  aviso?: string;
 }
 
 const IGNORAR_COLUNAS = /^(matricula|nome|aluno|discente|)$/;
@@ -49,7 +51,14 @@ const IGNORAR_COLUNAS = /^(matricula|nome|aluno|discente|)$/;
 export function parseNotasTurma(html: string): NotasTurma {
   const $ = loadHtml(html);
   const table = $("table.tabelaRelatorio").first();
-  if (!table.length) throw new ParseError("Tabela de notas não encontrada.");
+  if (!table.length) {
+    const aviso = $("#painel-erros li, ul.warning li, ul.info li")
+      .toArray()
+      .map((li) => oneLine($(li).text()))
+      .find((t) => /\bnotas?\b/.test(normalize(t)));
+    if (aviso) return { avaliacoes: [], situacao: null, faltas: null, resumo: {}, aviso };
+    throw new ParseError("Tabela de notas não encontrada.");
+  }
   const headRows = table.find("thead tr").toArray();
   const row1 = headRows[0] ? $(headRows[0]).children("th, td").toArray() : [];
   const row2 = headRows[1] ? $(headRows[1]).children("th, td").toArray() : [];
@@ -58,7 +67,8 @@ export function parseNotasTurma(html: string): NotasTurma {
     return Number.isFinite(n) ? Math.min(Math.max(n, 1), 100) : 1;
   };
   const total = row1.reduce((n, th) => n + spanOf(th), 0);
-  const row2Absolute = row2.length === total;
+  // 2ª linha "absoluta": tem uma célula para cada coluna (a UFAL ainda põe uma célula vazia a mais no fim).
+  const row2Absolute = row2.length >= total;
 
   interface Leaf {
     grupo: string;
@@ -78,8 +88,11 @@ export function parseNotasTurma(html: string): NotasTurma {
       continue;
     }
     if (span === 1 && !usaRowspan) {
-      if (row2Absolute) seq++;
-      leaves.push({ grupo, el: undefined, label: grupo });
+      const el = row2Absolute ? row2[seq++] : undefined;
+      const label = el ? oneLine($(el).text()) : "";
+      // Coluna de avaliação com subcélula própria (ex.: AV2 > "Nota"); senão é coluna simples.
+      if (el && (label || $(el).attr("id"))) leaves.push({ grupo, el, label });
+      else leaves.push({ grupo, el: undefined, label: grupo });
       continue;
     }
     for (let k = 0; k < span; k++) {
@@ -97,18 +110,34 @@ export function parseNotasTurma(html: string): NotasTurma {
     const g = normalize(leaf.grupo);
     if (IGNORAR_COLUNAS.test(g)) return;
     if (/^sit/.test(g)) {
-      out.situacao = raw || null;
+      out.situacao = raw && !/^-+$/.test(raw) ? raw : null;
       return;
     }
     if (/^faltas?$/.test(g)) {
       out.faltas = parseNumber(raw);
       return;
     }
+    // Cabeçalho de uma linha só (layout da UFAL: AV1, AV2, REAVALIAÇÃO, PROVA FINAL, Resultado):
+    // cada coluna que não é de resumo é uma avaliação.
+    if (!leaf.el && headRows.length === 1 && !/^(resultado|media|media final|nota final|total)\b/.test(g)) {
+      out.avaliacoes.push({
+        grupo: leaf.grupo,
+        avaliacao: leaf.grupo,
+        sigla: null,
+        nota: parseNumber(raw),
+        notaTexto: raw,
+        peso: null,
+        notaMaxima: null,
+      });
+      return;
+    }
     if (!leaf.el) {
       out.resumo[leaf.grupo] = raw;
       return;
     }
-    const id = ($(leaf.el).attr("id") ?? "").replace(/^aval_/, "");
+    // Só "aval_<n>" identifica avaliação; a UFAL usa id="unid" na célula de nota da unidade.
+    const rawId = $(leaf.el).attr("id") ?? "";
+    const id = rawId.startsWith("aval_") ? rawId.slice("aval_".length) : "";
     const input = (prefix: string) =>
       id
         ? ($("input")
@@ -117,8 +146,23 @@ export function parseNotasTurma(html: string): NotasTurma {
             .attr("value") ?? null)
         : null;
     const nome = input("denAval") ?? leaf.label;
-    if (!id && /^(media|nota|resultado)?$/i.test(normalize(leaf.label))) {
-      out.resumo[`${leaf.grupo} (média)`] = raw;
+    const ehMedia = (l: Leaf) => /^(media|nota|resultado)?$/i.test(normalize(l.label));
+    if (!id && ehMedia(leaf)) {
+      // Nota da unidade: vai para o resumo quando a unidade tem avaliações; sozinha, ela é a avaliação.
+      const temSub = leaves.some((l) => l !== leaf && l.el && l.grupo === leaf.grupo && !ehMedia(l));
+      if (temSub) {
+        out.resumo[`${leaf.grupo} (média)`] = raw;
+        return;
+      }
+      out.avaliacoes.push({
+        grupo: leaf.grupo,
+        avaliacao: leaf.grupo,
+        sigla: null,
+        nota: parseNumber(raw),
+        notaTexto: raw,
+        peso: null,
+        notaMaxima: null,
+      });
       return;
     }
     out.avaliacoes.push({
@@ -138,6 +182,11 @@ export interface Frequencia {
   aulas: { data: string | null; registro: string; faltas: number | null }[];
   totalFaltas: number | null;
   maximoFaltas: number | null;
+  /** Layout só com resumo (UFAL): presenças, aulas com registro e aulas previstas pela carga horária. */
+  presencas?: number;
+  aulasRegistradas?: number;
+  aulasPrevistas?: number;
+  percentualFrequencia?: number;
 }
 
 /** Página "Frequência" da turma. */
@@ -160,13 +209,30 @@ export function parseFrequencia(html: string): Frequencia {
     aulas.push({ data, registro, faltas });
   });
   const text = normalize($("body").text());
-  const total = text.match(/total de faltas\s*:?\s*(\d+)/);
-  const max = text.match(/maximo de faltas permitid[oa]s?\s*:?\s*(\d+)/);
-  return {
-    aulas,
-    totalFaltas: total?.[1] ? Number(total[1]) : null,
-    maximoFaltas: max?.[1] ? Number(max[1]) : null,
+  const num = (re: RegExp) => {
+    const m = text.match(re)?.[1];
+    return m ? Number(m.replace(",", ".")) : null;
   };
+  const out: Frequencia = {
+    aulas,
+    totalFaltas: num(/total de faltas\s*:?\s*(\d+)/),
+    maximoFaltas: num(/maximo de faltas permitid[oa]s?\s*:?\s*(\d+)/),
+  };
+  // Layout só com resumo (UFAL): faltas = aulas com registro - presenças; máximo = 25% das aulas previstas
+  // (frequência mínima de 75% da carga horária).
+  const presencas = num(/presencas registradas\s*:?\s*(\d+)/);
+  const registradas = num(/numero de aulas com registro de frequencia\s*:?\s*(\d+)/);
+  const previstas = num(/numero de aulas definidas pela ch do componente\s*:?\s*(\d+)/);
+  const percentual = num(/porcentagem de frequencia em relacao a ch\s*:?\s*(\d+(?:[.,]\d+)?)\s*%/);
+  if (presencas !== null) out.presencas = presencas;
+  if (registradas !== null) out.aulasRegistradas = registradas;
+  if (previstas !== null) out.aulasPrevistas = previstas;
+  if (percentual !== null) out.percentualFrequencia = percentual;
+  if (out.totalFaltas === null && presencas !== null && registradas !== null && registradas >= presencas) {
+    out.totalFaltas = registradas - presencas;
+  }
+  if (out.maximoFaltas === null && previstas !== null) out.maximoFaltas = Math.floor(previstas * 0.25);
+  return out;
 }
 
 export interface Noticia {

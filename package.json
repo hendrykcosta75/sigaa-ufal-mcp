@@ -21,7 +21,8 @@
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
     "check-login": "node --env-file=.env dist/check-login.js",
-    "smoke": "node --env-file=.env dist/smoke.js"
+    "smoke": "node --env-file=.env dist/smoke.js",
+    "bundle:executor": "npx -y esbuild@0.25 src/executor-entry.ts --bundle --format=esm --platform=neutral --target=es2022 --minify-syntax --minify-whitespace --legal-comments=none --external:cheerio --external:cheerio/slim --external:parse5 --external:parse5-htmlparser2-tree-adapter --external:domhandler --outfile=dist-executor/sigaa-core.js"
   },
   "engines": {
     "node": ">=22"
