@@ -7,11 +7,10 @@
  * - Senha recusada ou conta bloqueada travam novos logins até a pessoa agir
  *   (corrigir a senha muda a impressão digital da credencial e destrava).
  * - Outras falhas de login esperam um intervalo crescente (1, 2, 4… até 60 minutos).
- * - Nada de credencial em log, erro ou arquivo: o estado guarda só uma derivação scrypt curta do login.
+ * - Nada de credencial em log, erro ou estado: o estado guarda só uma derivação da credencial
+ *   (no Node, scrypt com sal; veja node-store.ts).
+ * - Onde o estado fica é decidido por quem usa (arquivo no Node, cache no Executor): SessionStore.
  */
-import { randomBytes, scryptSync } from "node:crypto";
-import { readFile } from "node:fs/promises";
-import { writePrivateAtomic } from "./fsutil.js";
 import {
   classifyPage,
   chooseBond,
@@ -45,8 +44,17 @@ export interface SessionState {
   locked: { reason: string; at: number } | null;
 }
 
+/** Onde o estado da sessão é guardado. Nunca recebe a senha em texto. */
+export interface SessionStore {
+  /** Estado salvo (JSON) ou null quando não há. */
+  read(): Promise<string | null>;
+  write(data: string): Promise<void>;
+  /** Derivação da credencial: muda quando usuário ou senha mudam. */
+  fingerprint(salt: string): string | Promise<string>;
+}
+
 export interface SessionOptions {
-  stateFile: string;
+  store: SessionStore;
   maxLoginsPerHour?: number;
   now?: () => number;
 }
@@ -55,15 +63,10 @@ const HOUR = 60 * 60 * 1000;
 const MAX_BACKOFF = HOUR;
 const BASE_BACKOFF = 60 * 1000;
 
-/**
- * Impressão digital da credencial, guardada no arquivo de estado para saber se a senha mudou.
- * Usa scrypt (lento de propósito) para que o arquivo não sirva para adivinhar a senha offline.
- */
-export function fingerprint(creds: Credentials, baseUrl: string, salt: string): string {
-  return scryptSync(`${baseUrl}\n${creds.username}\n${creds.password}`, salt, 16, {
-    N: 32768,
-    maxmem: 64 * 1024 * 1024,
-  }).toString("hex");
+/** Sal aleatório (16 bytes em hex) com a API Web Crypto, presente no Node e no Executor. */
+export function newSalt(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
 export function emptyState(fp: string, salt: string): SessionState {
@@ -124,9 +127,11 @@ export class SigaaSession {
 
   private async readState(): Promise<void> {
     try {
-      const saved = JSON.parse(await readFile(this.opts.stateFile, "utf8")) as Partial<SessionState>;
+      const raw = await this.opts.store.read();
+      if (raw === null) throw new Error("sem estado");
+      const saved = JSON.parse(raw) as Partial<SessionState>;
       const salt = typeof saved.salt === "string" && /^[0-9a-f]{32}$/.test(saved.salt) ? saved.salt : null;
-      if (salt && saved.fingerprint === fingerprint(this.creds, this.http.baseUrl, salt)) {
+      if (salt && saved.fingerprint === (await this.opts.store.fingerprint(salt))) {
         this.state = { ...this.state, ...saved };
         // Vínculo pedido mudou: a sessão salva pode ser de outro curso. Descarta os cookies (a trava fica).
         if ((saved.matricula ?? "") !== (this.creds.matricula ?? "")) this.state.cookies = {};
@@ -138,9 +143,9 @@ export class SigaaSession {
       // Sem estado salvo: começa do zero.
     }
     if (!this.state.salt) {
-      const salt = randomBytes(16).toString("hex");
+      const salt = newSalt();
       this.state.salt = salt;
-      this.state.fingerprint = fingerprint(this.creds, this.http.baseUrl, salt);
+      this.state.fingerprint = await this.opts.store.fingerprint(salt);
     }
     this.http.jar.load(this.state.cookies);
   }
@@ -150,7 +155,7 @@ export class SigaaSession {
     this.state.matricula = this.creds.matricula ?? "";
     const now = this.now();
     this.state.loginAttempts = this.state.loginAttempts.filter((t) => now - t < HOUR);
-    await writePrivateAtomic(this.opts.stateFile, JSON.stringify(this.state));
+    await this.opts.store.write(JSON.stringify(this.state));
   }
 
   /** Garante sessão válida e devolve a página do portal. Faz no máximo um login. */
@@ -182,7 +187,7 @@ export class SigaaSession {
     if (this.state.locked) {
       throw new LoginBlockedError(
         `Login travado pelo conector: ${this.state.locked.reason}. Confira usuário e senha (ou entre no SIGAA ` +
-          `pelo navegador para resolver o bloqueio) e reinicie o conector com a credencial correta.`,
+          `pelo navegador para resolver o bloqueio) e reinicie o conector com a credencial correta (no Executor: conecte a conta de novo).`,
       );
     }
     if (this.state.retryAfter && this.state.retryAfter > now) {
@@ -222,6 +227,9 @@ export class SigaaSession {
 
     let page: HttpResponse;
     let kind: PageKind;
+    // Motivo de trava decidido dentro do try, aplicado fora dele: assim nenhuma trava vira backoff
+    // por engano se alguém acrescentar um await no caminho.
+    let lockReason: string | null = null;
     try {
       const loginPage = await this.http.get(LOGIN_PAGE_PATH);
       const form = parseLoginForm(loginPage.text, loginPage.url);
@@ -235,27 +243,28 @@ export class SigaaSession {
       kind = classifyPage(page.text, page.url);
       if (kind === "escolha-vinculo") {
         const bond = chooseBond(parseBondChoices(page.text, page.url), this.creds.matricula);
-        if (!bond) {
-          return this.fail(
-            "lock",
-            this.creds.matricula
-              ? "SIGAA_MATRICULA não corresponde a nenhum vínculo da conta"
-              : "nenhum vínculo de discente encontrado (defina SIGAA_MATRICULA)",
-          );
+        if (bond) {
+          page = await this.http.get(bond.url, page.url);
+          kind = classifyPage(page.text, page.url);
+        } else {
+          lockReason = this.creds.matricula
+            ? "a matrícula configurada não corresponde a nenhum vínculo da conta"
+            : "nenhum vínculo de discente encontrado (configure a matrícula)";
         }
-        page = await this.http.get(bond.url, page.url);
-        kind = classifyPage(page.text, page.url);
       }
-      if (kind === "login-invalido") return this.fail("lock", "usuário ou senha inválidos");
-      if (kind === "login-bloqueado") return this.fail("lock", "o SIGAA informou bloqueio por tentativas");
-      if (kind !== "portal-discente") {
-        // Telas intermediárias (avisos, questionários) costumam liberar o portal com um GET direto.
-        page = await this.http.get(PORTAL_PATH, page.url);
-        kind = classifyPage(page.text, page.url);
+      if (lockReason === null) {
+        if (kind === "login-invalido") lockReason = "usuário ou senha inválidos";
+        else if (kind === "login-bloqueado") lockReason = "o SIGAA informou bloqueio por tentativas";
+        else if (kind !== "portal-discente") {
+          // Telas intermediárias (avisos, questionários) costumam liberar o portal com um GET direto.
+          page = await this.http.get(PORTAL_PATH, page.url);
+          kind = classifyPage(page.text, page.url);
+        }
       }
     } catch (e) {
       return this.fail("backoff", e instanceof SigaaError ? e.message : "erro de rede");
     }
+    if (lockReason !== null) return this.fail("lock", lockReason);
     if (kind !== "portal-discente") {
       return this.fail(
         "backoff",

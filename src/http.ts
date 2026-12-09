@@ -74,7 +74,7 @@ export interface HttpResponse {
   /** URL final, depois dos redirecionamentos. */
   url: string;
   contentType: string;
-  body: Buffer;
+  body: Uint8Array;
   /** Corpo decodificado como texto (vazio para binários). */
   text: string;
   /** Cada URL visitada (o SIGAA indica sessão expirada com redirect para /expirada.jsp). */
@@ -91,18 +91,29 @@ export interface HttpOptions {
   now?: () => number;
 }
 
-export function decodeBody(body: Buffer, contentType: string): string {
+/** ISO-8859-1 byte a byte (sem depender do TextDecoder do ambiente aceitar "latin1"). */
+export function decodeLatin1(body: Uint8Array): string {
+  let out = "";
+  for (let i = 0; i < body.length; i += 8192) {
+    out += String.fromCharCode(...body.subarray(i, i + 8192));
+  }
+  return out;
+}
+
+export function decodeBody(body: Uint8Array, contentType: string): string {
   if (!/text|html|xml|json|javascript/i.test(contentType) && contentType !== "") return "";
   const charset = contentType
     .match(/charset=([^;]+)/i)?.[1]
     ?.trim()
     .replace(/^["']|["']$/g, "")
     .toLowerCase();
-  const label = charset && charset !== "iso-8859-1" ? charset : "latin1";
+  // Como os navegadores, ISO-8859-1 é lido como windows-1252. Sem esse decodificador no ambiente,
+  // cai para ISO-8859-1 puro.
+  const label = !charset || /^(iso-8859-1|latin-?1|l1)$/.test(charset) ? "windows-1252" : charset;
   try {
     return new TextDecoder(label).decode(body);
   } catch {
-    return new TextDecoder("latin1").decode(body);
+    return decodeLatin1(body);
   }
 }
 
@@ -227,7 +238,7 @@ export class SigaaHttp {
       }
       const declared = Number(res.headers.get("content-length") ?? 0);
       if (declared > MAX_RESPONSE_BYTES) throw new SigaaError("Resposta do SIGAA grande demais.");
-      const buf = Buffer.from(await res.arrayBuffer());
+      const buf = new Uint8Array(await res.arrayBuffer());
       if (buf.length > MAX_RESPONSE_BYTES) throw new SigaaError("Resposta do SIGAA grande demais.");
       const contentType = res.headers.get("content-type") ?? "";
       return {

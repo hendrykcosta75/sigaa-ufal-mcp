@@ -6,7 +6,12 @@
  * Para repetir o clique, pegamos os campos do formulário (inclusive o javax.faces.ViewState)
  * e somamos os parâmetros do objeto literal do onclick.
  */
-import { load, type CheerioAPI } from "cheerio";
+// "cheerio/slim" + parse5 direto: mesmo resultado do load() padrão (parse5), sem o undici/node:stream
+// que o índice do cheerio puxa. Assim o mesmo código roda no Node e no Executor (workerd).
+import { load, type CheerioAPI } from "cheerio/slim";
+import type { Document } from "domhandler";
+import { parse } from "parse5";
+import { adapter } from "parse5-htmlparser2-tree-adapter";
 import { ParseError } from "../errors.js";
 
 export interface JsfForm {
@@ -84,5 +89,5 @@ export function blockText($: CheerioAPI, el: ReturnType<CheerioAPI>): string {
 
 /** Atalho para quem tem só o HTML. */
 export function loadHtml(html: string): CheerioAPI {
-  return load(html);
+  return load(parse(html, { treeAdapter: adapter }) as unknown as Document);
 }
