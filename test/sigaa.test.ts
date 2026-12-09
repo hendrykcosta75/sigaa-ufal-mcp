@@ -187,6 +187,23 @@ describe("consultas", () => {
     expect(fake.logins()).toBe(1);
   });
 
+  it("abre a turma pelo link da UFAL (frontEndIdTurma, sem idTurma no formulário)", async () => {
+    const fake = fakeSigaa({ portal: fixture("portal-ufal.html") });
+    const s = make(fake);
+    expect((await s.notasTurma("222")).situacao).toBe("APROVADO");
+    const abriu = fake.log.find((r) => r.method === "POST" && r.body.frontEndIdTurma);
+    expect(abriu?.body).toMatchObject({ frontEndIdTurma: "DEF456" });
+    expect(abriu?.body.idTurma).toBeUndefined();
+  });
+
+  it("recusa abrir turma cujo link não é de turma virtual", async () => {
+    const portal = fixture("portal-ufal.html").replaceAll("form_acessarTurmaVirtual", "formOutraCoisa");
+    const fake = fakeSigaa({ portal });
+    const s = make(fake);
+    await expect(s.notasTurma("111")).rejects.toThrow(/não tem link de turma virtual/);
+    expect(fake.log.some((r) => r.method === "POST" && r.path.endsWith("discente.jsf"))).toBe(false);
+  });
+
   it("boletim e documentos salvos com permissão restrita", async () => {
     const s = make(fakeSigaa());
     const b = await s.boletim();

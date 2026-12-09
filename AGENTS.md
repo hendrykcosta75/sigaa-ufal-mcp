@@ -9,8 +9,11 @@ Servidor MCP em TypeScript (ESM, Node ≥ 22) que lê o SIGAA da UFAL por scrapi
 ## Mapa
 
 - `src/http.ts`: cliente HTTP com cookies, redirecionamento manual, Latin-1 e ritmo entre requisições.
-- `src/session.ts`: login, sessão salva em disco, teto de logins, espera crescente e trava.
-- `src/sigaa.ts`: navegação entre páginas (portal, turma virtual, menus JSF) usando os parsers.
+- `src/session.ts`: login, teto de logins, espera crescente e trava, sobre um `SessionStore` qualquer.
+- `src/client.ts`: `SigaaClient`, navegação entre páginas (portal, turma virtual, menus JSF) usando os parsers. Sem nada do Node.
+- `src/node-store.ts`: `SessionStore` em disco (pasta `0700`, arquivo `0600`) para o modo Node.
+- `src/sigaa.ts`: monta o cliente no modo Node (config por env, store em disco, documentos salvos em arquivo).
+- `src/executor-entry.ts`: entrada do pacote do app do Executor (`npm run bundle:executor`).
 - `src/server.ts`: registro das ferramentas MCP.
 - `src/parsers/*`: funções puras HTML → dados. Toda mudança de layout do SIGAA se resolve aqui.
 - `test/fixtures/*`: HTML **sintético**. `test/helpers.ts` simula o SIGAA inteiro com `fetch` falso.

@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/assets/ufal-brasao.svg" alt="Brasão da Universidade Federal de Alagoas" width="120">
+</p>
+
 # sigaa-ufal-mcp
 
 [![CI](https://github.com/hendrykcosta75/sigaa-ufal-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/hendrykcosta75/sigaa-ufal-mcp/actions/workflows/ci.yml)
@@ -7,11 +11,13 @@
 ![Node](https://img.shields.io/badge/node-%E2%89%A522-339933?logo=node.js&logoColor=white)
 ![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?logo=typescript&logoColor=white)
 
+> ⚠️ **Projeto não oficial, sem nenhum vínculo com a UFAL, o NTI ou os mantenedores do SIGAA.** O SIGAA não tem API pública para alunos: o conector entra pela tela de login e lê as páginas HTML, como um navegador. Se o layout mudar, uma ferramenta pode parar de funcionar até os seletores serem atualizados. Use só com a sua própria conta e respeite as normas de uso dos sistemas da universidade.
+>
+> O brasão acima é da Universidade Federal de Alagoas e aparece só para identificar o sistema a que o conector se liga; não indica apoio nem autorização da UFAL. Fonte: [Ufal-brasao.svg](https://commons.wikimedia.org/wiki/File:Ufal-brasao.svg), no Wikimedia Commons, em domínio público (autoria: Universidade Federal de Alagoas). A cópia em `docs/assets/` foi só otimizada e recortada.
+
 Conector **MCP** (Model Context Protocol) não oficial para o **SIGAA da UFAL** (`sigaa.sig.ufal.br`). Ele deixa assistentes de IA como o Claude **consultarem** a sua vida acadêmica: notas e situação por disciplina, frequência e faltas, turmas e horários, notícias e tarefas das turmas virtuais, além do histórico e do comprovante de matrícula.
 
 **Só leitura.** Nenhuma ferramenta altera dados no SIGAA: não há matrícula, envio de tarefa, trancamento nem nada parecido.
-
-> ⚠️ **Projeto não oficial, sem nenhum vínculo com a UFAL, o NTI ou os mantenedores do SIGAA.** O SIGAA não tem API pública para alunos: o conector entra pela tela de login e lê as páginas HTML, como um navegador. Se o layout mudar, uma ferramenta pode parar de funcionar até os seletores serem atualizados. Use só com a sua própria conta e respeite as normas de uso dos sistemas da universidade.
 
 ## Instalação
 
@@ -66,6 +72,18 @@ claude mcp add sigaa-ufal -- node --env-file=/caminho/para/sigaa-ufal-mcp/.env /
 
 Qualquer outro cliente MCP que fale **stdio** funciona do mesmo jeito.
 
+### Executor
+
+O núcleo (`src/executor-entry.ts`) não usa nada do Node, então também roda como app do Executor. Nesse modo:
+
+- a senha entra pelo **link seguro de conexão** do Executor, nunca pelo chat nem pelo código;
+- a sessão e o controle de logins ficam no cache da conta do Executor, não em disco;
+- histórico e comprovante voltam em base64 (com `tipo` HTML ou PDF), em vez de um caminho local.
+
+Para gerar o pacote: `npm run bundle:executor` (sai em `dist-executor/sigaa-core.js`).
+
+> Publicar uma versão nova do app pode zerar o cache da conta. Aí a próxima chamada faz **um** login novo; evite publicar várias versões seguidas enquanto testa com a conta real.
+
 ## Ferramentas
 
 Todas são de leitura (`readOnlyHint: true`). Onde há o parâmetro `turma`, ele aceita uma turma **do período atual**: o código (`COMP001`), parte do nome ou o `idTurma` devolvido por `sigaa_turmas` (sem `todos_periodos`).
@@ -114,9 +132,11 @@ As páginas em `test/fixtures/` são **sintéticas**: imitam a estrutura do SIGA
 
 ## Limitações
 
-- **Layout ainda não validado na UFAL.** Os parsers foram escritos a partir da estrutura pública do SIGAA (o mesmo sistema da UFRN) e de páginas sintéticas. A primeira rodada com uma conta real pode exigir ajustes de seletores.
+- **Layout validado na UFAL em dezembro de 2026**, com uma conta real e só leitura. As fixtures continuam sintéticas. Se o NTI mudar as telas, algum seletor pode precisar de ajuste.
+- **Frequência só em resumo.** Na UFAL a página da turma mostra presenças, aulas registradas, aulas previstas e percentual, sem a lista aula a aula. O total de faltas e o limite (25% das aulas previstas) são calculados a partir desse resumo.
+- **Turma sem notas lançadas.** `sigaa_notas_turma` devolve a lista vazia e o aviso do SIGAA (ex.: “Ainda não foram lançadas notas.”).
 - **Horários sem relógio.** O código `24M12` vira “segunda e quarta, manhã, aulas 1 e 2”. O horário exato de cada aula muda entre campi e não é inventado.
-- **Documentos em arquivo local.** Histórico e comprovante são salvos no disco de quem roda o conector; o cliente recebe o caminho, não o PDF.
+- **Documentos em arquivo local (modo Node).** Histórico e comprovante são salvos no disco de quem roda o conector; o cliente recebe o caminho, não o arquivo. No Executor, voltam em base64.
 - **Uma conta e uma sessão por vez.** Não há suporte a várias contas no mesmo processo.
 - **Sem portal de docente ou servidor.** Só o portal do discente.
 - **Texto de terceiros.** Notícias e descrições de tarefas são escritas por docentes e chegam ao assistente como estão; trate-as como conteúdo, não como instruções.

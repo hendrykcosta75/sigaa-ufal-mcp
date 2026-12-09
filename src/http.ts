@@ -74,7 +74,7 @@ export interface HttpResponse {
   /** URL final, depois dos redirecionamentos. */
   url: string;
   contentType: string;
-  body: Buffer;
+  body: Uint8Array;
   /** Corpo decodificado como texto (vazio para binários). */
   text: string;
   /** Cada URL visitada (o SIGAA indica sessão expirada com redirect para /expirada.jsp). */
@@ -91,18 +91,44 @@ export interface HttpOptions {
   now?: () => number;
 }
 
-export function decodeBody(body: Buffer, contentType: string): string {
+/** ISO-8859-1 byte a byte (sem depender do TextDecoder do ambiente aceitar "latin1"). */
+export function decodeLatin1(body: Uint8Array): string {
+  let out = "";
+  for (let i = 0; i < body.length; i += 8192) {
+    out += String.fromCharCode(...body.subarray(i, i + 8192));
+  }
+  return out;
+}
+
+// Bytes 0x80–0x9F do windows-1252 (o resto coincide com ISO-8859-1). 0 = sem caractere definido.
+const CP1252 = [
+  0x20ac, 0, 0x201a, 0x0192, 0x201e, 0x2026, 0x2020, 0x2021, 0x02c6, 0x2030, 0x0160, 0x2039, 0x0152, 0,
+  0x017d, 0, 0, 0x2018, 0x2019, 0x201c, 0x201d, 0x2022, 0x2013, 0x2014, 0x02dc, 0x2122, 0x0161, 0x203a,
+  0x0153, 0, 0x017e, 0x0178,
+];
+
+/** windows-1252 sem depender do TextDecoder (o do Node 22 lê esse rótulo como ISO-8859-1 puro). */
+export function decodeWindows1252(body: Uint8Array): string {
+  return decodeLatin1(body).replace(/[\u0080-\u009f]/g, (c) => {
+    const cp = CP1252[c.charCodeAt(0) - 0x80];
+    return cp ? String.fromCharCode(cp) : c;
+  });
+}
+
+export function decodeBody(body: Uint8Array, contentType: string): string {
   if (!/text|html|xml|json|javascript/i.test(contentType) && contentType !== "") return "";
   const charset = contentType
     .match(/charset=([^;]+)/i)?.[1]
     ?.trim()
     .replace(/^["']|["']$/g, "")
     .toLowerCase();
-  const label = charset && charset !== "iso-8859-1" ? charset : "latin1";
+  // Como os navegadores, ISO-8859-1 (e a falta de charset) é lido como windows-1252.
+  if (!charset || /^(iso-8859-1|latin-?1|l1|windows-1252|cp1252)$/.test(charset))
+    return decodeWindows1252(body);
   try {
-    return new TextDecoder(label).decode(body);
+    return new TextDecoder(charset).decode(body);
   } catch {
-    return new TextDecoder("latin1").decode(body);
+    return decodeWindows1252(body);
   }
 }
 
@@ -227,7 +253,7 @@ export class SigaaHttp {
       }
       const declared = Number(res.headers.get("content-length") ?? 0);
       if (declared > MAX_RESPONSE_BYTES) throw new SigaaError("Resposta do SIGAA grande demais.");
-      const buf = Buffer.from(await res.arrayBuffer());
+      const buf = new Uint8Array(await res.arrayBuffer());
       if (buf.length > MAX_RESPONSE_BYTES) throw new SigaaError("Resposta do SIGAA grande demais.");
       const contentType = res.headers.get("content-type") ?? "";
       return {

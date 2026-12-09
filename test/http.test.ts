@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CookieJar, SigaaHttp, decodeBody, encodeFormLatin1 } from "../src/http.js";
+import { CookieJar, SigaaHttp, decodeBody, decodeLatin1, encodeFormLatin1 } from "../src/http.js";
 
 describe("CookieJar", () => {
   it("guarda, substitui e apaga cookies", () => {
@@ -128,5 +128,19 @@ describe("SigaaHttp", () => {
     await expect(slow).rejects.toThrow("falhou");
     await expect(fast).resolves.toBe(1);
     expect(order).toEqual(["a", "b"]);
+  });
+});
+
+describe("decodificação de texto", () => {
+  it("lê ISO-8859-1 como windows-1252, como o navegador", () => {
+    const bytes = Uint8Array.from([0x93, 0x6e, 0xe3, 0x6f, 0x94]);
+    expect(decodeBody(bytes, "text/html; charset=ISO-8859-1")).toBe("\u201cnão\u201d");
+    expect(decodeBody(bytes, "text/html")).toBe("\u201cnão\u201d");
+    expect(decodeBody(Uint8Array.from([0xc3, 0xa3]), 'text/html; charset="UTF-8"')).toBe("ã");
+    expect(decodeBody(bytes, "application/pdf")).toBe("");
+  });
+  it("cai para windows-1252 com charset desconhecido", () => {
+    expect(decodeBody(Uint8Array.from([0x6e, 0xe3, 0x6f]), "text/html; charset=x-inexistente")).toBe("não");
+    expect(decodeLatin1(Uint8Array.from([0x25, 0x50, 0x44, 0x46, 0x2d]))).toBe("%PDF-");
   });
 });

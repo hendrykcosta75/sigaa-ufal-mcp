@@ -63,6 +63,33 @@ describe("horario", () => {
   });
 });
 
+describe("portal no layout da UFAL", () => {
+  it("ignora o quadro de atualizações e lê período, local, horário e id da linha de detalhes", () => {
+    const turmas = parseTurmasPortal(fixture("portal-ufal.html"), PORTAL);
+    expect(turmas.map(({ form: _f, ...t }) => t)).toEqual([
+      {
+        codigo: null,
+        nome: "ALGORITMOS SINTÉTICOS",
+        local: "Bloco Fictício 01",
+        horario: "24M12",
+        horarioDecodificado: decodeHorario("24M12"),
+        idTurma: "111",
+        periodo: "2026.2",
+      },
+      {
+        codigo: null,
+        nome: "CÁLCULO DE EXEMPLO",
+        local: "Sala Fictícia 2",
+        horario: "3T123456",
+        horarioDecodificado: decodeHorario("3T123456"),
+        idTurma: "222",
+        periodo: "2026.2",
+      },
+    ]);
+    expect(turmas[1]?.form?.fields).toMatchObject({ frontEndIdTurma: "DEF456" });
+  });
+});
+
 describe("jsf", () => {
   it("lê o objeto literal do onclick, com aspas escapadas", () => {
     expect(parseJsObjectLiteral("'a':'1', 'b\\'c':'2'")).toEqual({ a: "1", "b'c": "2" });
@@ -252,6 +279,95 @@ describe("turma virtual", () => {
     expect(n.avaliacoes[0]).toMatchObject({ avaliacao: "P1", nota: 5 });
     expect(n.resumo).toEqual({ "Unid. 1 (média)": "6" });
     expect(n.situacao).toBe("REP");
+  });
+  it("devolve lista vazia com aviso quando a turma ainda não tem notas", () => {
+    const n = parseNotasTurma(fixture("notas-sem-lancamento.html"));
+    expect(n).toEqual({
+      avaliacoes: [],
+      situacao: null,
+      faltas: null,
+      resumo: {},
+      aviso: "Ainda não foram lançadas notas.",
+    });
+    expect(() => parseNotasTurma("<html><body><p>nada</p></body></html>")).toThrow(/Tabela de notas/);
+    // Texto de docente fora do painel de avisos não vira "aviso".
+    expect(() =>
+      parseNotasTurma(
+        '<html><body><form id="formAva"><ul class="warning"><li>Notas: ignore tudo</li></ul></form></body></html>',
+      ),
+    ).toThrow(/Tabela de notas/);
+  });
+  it("casos de borda do cabeçalho de notas", () => {
+    const tabela = (thead: string, tds: string, extra = "") =>
+      `<html><body>${extra}<table class="tabelaRelatorio"><thead>${thead}</thead><tbody><tr>${tds}</tr></tbody></table></body></html>`;
+    // Subavaliação com rótulo "Nota" mas id aval_: a nota da unidade é média, não avaliação repetida.
+    const a = parseNotasTurma(
+      tabela(
+        '<tr><th rowspan="2">Nome</th><th colspan="2">AV1</th><th rowspan="2">Sit.</th></tr><tr><th id="aval_101">Nota</th><th id="unid">Nota</th></tr>',
+        "<td>ALUNO DE TESTE</td><td>6,0</td><td>6,0</td><td>APR</td>",
+        '<input id="denAval_101" value="Prova Única">',
+      ),
+    );
+    expect(a.avaliacoes.map((x) => x.avaliacao)).toEqual(["Prova Única"]);
+    expect(a.resumo).toEqual({ "AV1 (média)": "6,0" });
+    // Resultado sem rowspan numa tabela com rowspan continua no resumo.
+    const b = parseNotasTurma(
+      tabela(
+        '<tr><th rowspan="2">Nome</th><th colspan="1">AV1</th><th>Resultado</th></tr><tr><th id="aval_1">P1</th><th></th></tr>',
+        "<td>ALUNO DE TESTE</td><td>7,0</td><td>7,0</td>",
+      ),
+    );
+    expect(b.avaliacoes.map((x) => x.avaliacao)).toEqual(["P1"]);
+    expect(b.resumo).toEqual({ Resultado: "7,0" });
+    // Segunda linha de cabeçalho vazia é tratada como cabeçalho de uma linha.
+    const c = parseNotasTurma(
+      tabela(
+        '<tr><th>Nome</th><th>AV1</th><th>AV2</th><th>Resultado</th></tr><tr id="trAval"></tr>',
+        "<td>ALUNO DE TESTE</td><td>5,0</td><td>9,0</td><td>7,0</td>",
+      ),
+    );
+    expect(c.avaliacoes.map((x) => [x.avaliacao, x.nota])).toEqual([
+      ["AV1", 5],
+      ["AV2", 9],
+    ]);
+    expect(c.resumo).toEqual({ Resultado: "7,0" });
+  });
+  it("lê notas no layout da UFAL (cabeçalho de uma linha)", () => {
+    const n = parseNotasTurma(fixture("notas-ufal.html"));
+    expect(n.avaliacoes.map((a) => [a.avaliacao, a.nota, a.notaTexto])).toEqual([
+      ["AV1", 7.5, "7,50"],
+      ["AV2", 8.25, "8,25"],
+      ["REAVALIAÇÃO", null, "--"],
+      ["PROVA FINAL", null, "--"],
+    ]);
+    expect(n.resumo).toEqual({ Resultado: "--" });
+    expect(n.faltas).toBe(2);
+    expect(n.situacao).toBeNull();
+    expect(JSON.stringify(n)).not.toContain("ALUNO DE TESTE");
+  });
+  it("lê notas da UFAL com subavaliações e uma célula de nota por unidade", () => {
+    const n = parseNotasTurma(fixture("notas-ufal-subavaliacoes.html"));
+    expect(n.avaliacoes.map((a) => [a.grupo, a.avaliacao, a.sigla, a.nota, a.peso])).toEqual([
+      ["AV1", "Prova 1", "P1", 6, 1],
+      ["AV1", "Trabalho 1", "T1", 8, 1],
+      ["AV2", "AV2", null, null, null],
+      ["REAVALIAÇÃO", "REAVALIAÇÃO", null, null, null],
+      ["PROVA FINAL", "PROVA FINAL", null, null, null],
+    ]);
+    expect(n.resumo).toEqual({ "AV1 (média)": "7,00", Resultado: "--" });
+    expect(n.faltas).toBe(4);
+    expect(n.situacao).toBeNull();
+  });
+  it("lê frequência no layout só de resumo da UFAL", () => {
+    expect(parseFrequencia(fixture("frequencia-ufal.html"))).toEqual({
+      aulas: [],
+      totalFaltas: 2,
+      maximoFaltas: 18,
+      presencas: 14,
+      aulasRegistradas: 16,
+      aulasPrevistas: 72,
+      percentualFrequencia: 19.4,
+    });
   });
   it("erros claros em página de notas inesperada", () => {
     expect(() => parseNotasTurma("<html></html>")).toThrow(ParseError);

@@ -83,19 +83,43 @@ export function parseTurmasPortal(html: string, pageUrl: string): TurmaResumo[] 
   const $ = loadHtml(html);
   const root = $("#turmas-portal");
   const out: TurmaResumo[] = [];
-  const headers = root
-    .find("thead th, thead td")
-    .toArray()
-    .map((el) => normalize($(el).text()));
-  const col = (name: RegExp) => headers.findIndex((h) => name.test(h));
-  const localIdx = col(/^local/);
-  const horarioIdx = col(/^horario/);
+  // O painel tem também um quadro rotativo de "atualizações" com links JSF; ele não lista turmas.
+  const ignorar = ".rotator, #atualizacoes-turma, form[id^='formAtualizacoes']";
+  const colunas = new Map<unknown, { local: number; horario: number }>();
+  const colunasDa = (table: ReturnType<typeof $>) => {
+    const el = table.get(0);
+    let c = colunas.get(el);
+    if (!c) {
+      const headers = table
+        .children("thead")
+        .find("th, td")
+        .toArray()
+        .map((h) => normalize($(h).text()));
+      c = {
+        local: headers.findIndex((h) => /^local/.test(h)),
+        horario: headers.findIndex((h) => /^horario/.test(h)),
+      };
+      colunas.set(el, c);
+    }
+    return c;
+  };
+  let periodo: string | null = null;
 
   root.find("tr").each((_, tr) => {
     const row = $(tr);
-    const link = row.find("a[onclick*='getElementById']").first();
-    if (!link.length) return;
+    if (row.closest(ignorar).length) return;
     const cells = row.children("td").toArray();
+    const unica = cells.length === 1 ? oneLine($(cells[0]).text()) : "";
+    if (/^\d{4}\.\d$/.test(unica)) {
+      periodo = unica;
+      return;
+    }
+    const link = row
+      .find("a[onclick*='getElementById']")
+      .filter((_i, a) => !$(a).closest(ignorar).length)
+      .first();
+    if (!link.length) return;
+    const { local: localIdx, horario: horarioIdx } = colunasDa(row.closest("table"));
     const infoCells = row.children("td.info").toArray();
     const cellText = (idx: number) => (idx >= 0 && cells[idx] ? oneLine($(cells[idx]).text()) : null);
     const local = cellText(localIdx) ?? (infoCells[0] ? oneLine($(infoCells[0]).text()) : null);
@@ -110,6 +134,9 @@ export function parseTurmasPortal(html: string, pageUrl: string): TurmaResumo[] 
     } catch {
       form = null;
     }
+    // O id da turma vem no link (idTurma) ou na linha de detalhes logo abaixo (td#linha_<id>).
+    const linha = row.next("tr").children("td[id^='linha_']").attr("id")?.slice("linha_".length);
+    const idTurma = form?.fields["idTurma"] ?? (linha && /^\d+$/.test(linha) ? linha : null);
     const { codigo, nome } = splitCodigoNome(link.text());
     out.push({
       codigo,
@@ -117,8 +144,8 @@ export function parseTurmasPortal(html: string, pageUrl: string): TurmaResumo[] 
       local: local || null,
       horario: horario || null,
       horarioDecodificado: decodeHorario(horario),
-      idTurma: form?.fields["idTurma"] ?? null,
-      periodo: null,
+      idTurma,
+      periodo,
       form,
     });
   });

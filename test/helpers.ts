@@ -16,6 +16,8 @@ export interface FakeOptions {
   expireNext?: () => boolean;
   /** Expira a sessão numa requisição específica (ex.: no POST que abre a turma). */
   expireOn?: (req: { method: string; path: string; body: Record<string, string> }) => boolean;
+  /** HTML do portal do discente (padrão: fixture portal.html). */
+  portal?: string;
 }
 
 /** SIGAA falso: responde às rotas usadas pelo conector com as fixtures, em ISO-8859-1. */
@@ -73,8 +75,8 @@ export function fakeSigaa(opts: FakeOptions = {}) {
     }
 
     if (url.pathname === "/sigaa/portais/discente/discente.jsf") {
-      if (method === "GET") return html(fixture("portal.html"));
-      if (body.idTurma) return html(fixture("turma-virtual.html"));
+      if (method === "GET") return html(opts.portal ?? fixture("portal.html"));
+      if (body.idTurma || body.frontEndIdTurma) return html(fixture("turma-virtual.html"));
       const action = body.jscook_action ?? "";
       if (action.includes("relatorioNotasAluno")) return html(fixture("boletim.html"));
       if (action.includes("historico")) {
@@ -83,7 +85,9 @@ export function fakeSigaa(opts: FakeOptions = {}) {
         });
       }
       if (action.includes("atestadoMatricula"))
-        return html("<html><body>Atestado de matrícula</body></html>");
+        return html(
+          '<html><head><link href="/sigaa/css/atestado_matricula.css"></head><body><div id="relatorio"><h3>Atestado de Matr&iacute;cula</h3></div></body></html>',
+        );
       return html("<html><body>Comportamento Inesperado!</body></html>");
     }
     if (url.pathname === "/sigaa/portais/discente/turmas.jsf") return html(fixture("turmas.html"));
