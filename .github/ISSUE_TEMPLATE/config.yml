@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Falha de segurança
+    url: https://github.com/hendrykcosta75/sigaa-ufal-mcp/security/advisories/new
+    about: Relate falhas de segurança em privado, não em issue pública.
