@@ -121,7 +121,7 @@ export function parseTurmasPortal(html: string, pageUrl: string): TurmaResumo[] 
     if (!link.length) return;
     const { local: localIdx, horario: horarioIdx } = colunasDa(row.closest("table"));
     const infoCells = row.children("td.info").toArray();
-    const cellText = (idx: number) => (idx >= 0 && cells[idx] ? oneLine($(cells[idx]).text()) || null : null);
+    const cellText = (idx: number) => (idx >= 0 && cells[idx] ? oneLine($(cells[idx]).text()) : null);
     const local = cellText(localIdx) ?? (infoCells[0] ? oneLine($(infoCells[0]).text()) : null);
     let horario = cellText(horarioIdx) ?? (infoCells[1] ? oneLine($(infoCells[1]).text()) : null);
     if (!horario) {

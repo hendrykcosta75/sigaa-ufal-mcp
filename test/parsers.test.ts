@@ -297,6 +297,41 @@ describe("turma virtual", () => {
       ),
     ).toThrow(/Tabela de notas/);
   });
+  it("casos de borda do cabeçalho de notas", () => {
+    const tabela = (thead: string, tds: string, extra = "") =>
+      `<html><body>${extra}<table class="tabelaRelatorio"><thead>${thead}</thead><tbody><tr>${tds}</tr></tbody></table></body></html>`;
+    // Subavaliação com rótulo "Nota" mas id aval_: a nota da unidade é média, não avaliação repetida.
+    const a = parseNotasTurma(
+      tabela(
+        '<tr><th rowspan="2">Nome</th><th colspan="2">AV1</th><th rowspan="2">Sit.</th></tr><tr><th id="aval_101">Nota</th><th id="unid">Nota</th></tr>',
+        "<td>ALUNO DE TESTE</td><td>6,0</td><td>6,0</td><td>APR</td>",
+        '<input id="denAval_101" value="Prova Única">',
+      ),
+    );
+    expect(a.avaliacoes.map((x) => x.avaliacao)).toEqual(["Prova Única"]);
+    expect(a.resumo).toEqual({ "AV1 (média)": "6,0" });
+    // Resultado sem rowspan numa tabela com rowspan continua no resumo.
+    const b = parseNotasTurma(
+      tabela(
+        '<tr><th rowspan="2">Nome</th><th colspan="1">AV1</th><th>Resultado</th></tr><tr><th id="aval_1">P1</th><th></th></tr>',
+        "<td>ALUNO DE TESTE</td><td>7,0</td><td>7,0</td>",
+      ),
+    );
+    expect(b.avaliacoes.map((x) => x.avaliacao)).toEqual(["P1"]);
+    expect(b.resumo).toEqual({ Resultado: "7,0" });
+    // Segunda linha de cabeçalho vazia é tratada como cabeçalho de uma linha.
+    const c = parseNotasTurma(
+      tabela(
+        '<tr><th>Nome</th><th>AV1</th><th>AV2</th><th>Resultado</th></tr><tr id="trAval"></tr>',
+        "<td>ALUNO DE TESTE</td><td>5,0</td><td>9,0</td><td>7,0</td>",
+      ),
+    );
+    expect(c.avaliacoes.map((x) => [x.avaliacao, x.nota])).toEqual([
+      ["AV1", 5],
+      ["AV2", 9],
+    ]);
+    expect(c.resumo).toEqual({ Resultado: "7,0" });
+  });
   it("lê notas no layout da UFAL (cabeçalho de uma linha)", () => {
     const n = parseNotasTurma(fixture("notas-ufal.html"));
     expect(n.avaliacoes.map((a) => [a.avaliacao, a.nota, a.notaTexto])).toEqual([

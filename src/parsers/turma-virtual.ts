@@ -46,6 +46,8 @@ export interface NotasTurma {
 }
 
 const IGNORAR_COLUNAS = /^(matricula|nome|aluno|discente|)$/;
+/** Colunas de resumo da turma (nunca são avaliação). */
+const EH_RESUMO = /^(resultado|media|media final|nota final|total)\b/;
 
 /** Página "Ver Notas" da turma (table.tabelaRelatorio com cabeçalho em até duas linhas). */
 export function parseNotasTurma(html: string): NotasTurma {
@@ -104,6 +106,11 @@ export function parseNotasTurma(html: string): NotasTurma {
   const values = table.find("tbody tr").first().children("td").toArray();
   if (!values.length) throw new ParseError("Tabela de notas sem linha do aluno.");
 
+  // Só "aval_<n>" identifica avaliação; a UFAL usa id="unid" na célula de nota da unidade.
+  const avalId = (el: Leaf["el"]) => {
+    const raw = el ? ($(el).attr("id") ?? "") : "";
+    return raw.startsWith("aval_") ? raw.slice("aval_".length) : "";
+  };
   const out: NotasTurma = { avaliacoes: [], situacao: null, faltas: null, resumo: {} };
   leaves.forEach((leaf, i) => {
     const raw = values[i] ? oneLine($(values[i]).text()) : "";
@@ -119,7 +126,7 @@ export function parseNotasTurma(html: string): NotasTurma {
     }
     // Cabeçalho de uma linha só (layout da UFAL: AV1, AV2, REAVALIAÇÃO, PROVA FINAL, Resultado):
     // cada coluna que não é de resumo é uma avaliação.
-    if (!leaf.el && headRows.length === 1 && !/^(resultado|media|media final|nota final|total)\b/.test(g)) {
+    if (!leaf.el && row2.length === 0 && !EH_RESUMO.test(g)) {
       out.avaliacoes.push({
         grupo: leaf.grupo,
         avaliacao: leaf.grupo,
@@ -135,9 +142,7 @@ export function parseNotasTurma(html: string): NotasTurma {
       out.resumo[leaf.grupo] = raw;
       return;
     }
-    // Só "aval_<n>" identifica avaliação; a UFAL usa id="unid" na célula de nota da unidade.
-    const rawId = $(leaf.el).attr("id") ?? "";
-    const id = rawId.startsWith("aval_") ? rawId.slice("aval_".length) : "";
+    const id = avalId(leaf.el);
     const input = (prefix: string) =>
       id
         ? ($("input")
@@ -149,9 +154,15 @@ export function parseNotasTurma(html: string): NotasTurma {
     const ehMedia = (l: Leaf) => /^(media|nota|resultado)?$/i.test(normalize(l.label));
     if (!id && ehMedia(leaf)) {
       // Nota da unidade: vai para o resumo quando a unidade tem avaliações; sozinha, ela é a avaliação.
-      const temSub = leaves.some((l) => l !== leaf && l.el && l.grupo === leaf.grupo && !ehMedia(l));
+      const temSub = leaves.some(
+        (l) => l !== leaf && l.el && l.grupo === leaf.grupo && (!!avalId(l.el) || !ehMedia(l)),
+      );
       if (temSub) {
         out.resumo[`${leaf.grupo} (média)`] = raw;
+        return;
+      }
+      if (EH_RESUMO.test(g)) {
+        out.resumo[leaf.grupo] = raw;
         return;
       }
       out.avaliacoes.push({
