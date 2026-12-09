@@ -8,13 +8,27 @@
 import { formFromElement, loadHtml, type JsfForm } from "./jsf.js";
 import { ParseError } from "../errors.js";
 
-/** Todas as ações JSCookMenu encontradas na página. */
+/** Verbos de ações que alteram dados: nunca são disparadas, mesmo que casem com um padrão. */
+const ACAO_DE_ESCRITA =
+  /cadastr|salvar|gravar|enviar|submeter|excluir|remover|apagar|trancar|matricul(?!a\b)|alterar|atualizar|cancelar|solicitar|confirmar|inscrever|editar/i;
+
+/** Todas as ações JSCookMenu encontradas nos <script> da página. */
 export function listMenuActions(html: string): string[] {
   const found = new Set<string>();
-  for (const m of html.matchAll(/['"]([\w:.-]+:A\]#\{[^}'"]+\})['"]/g)) {
-    if (m[1]) found.add(m[1]);
-  }
+  const $ = loadHtml(html);
+  $("script").each((_, el) => {
+    for (const m of $(el)
+      .text()
+      .matchAll(/['"]([\w:.-]+:A\]#\{[^}'"]+\})['"]/g)) {
+      if (m[1]) found.add(m[1]);
+    }
+  });
   return [...found];
+}
+
+/** A ação (parte `#{ ... }`) parece de escrita? */
+export function isWriteAction(action: string): boolean {
+  return ACAO_DE_ESCRITA.test(action.slice(action.indexOf("#{")));
 }
 
 /**
@@ -22,7 +36,7 @@ export function listMenuActions(html: string): string[] {
  * ação (ex.: /historico/i), para tolerar nomes diferentes entre versões do SIGAA.
  */
 export function menuActionForm(html: string, pageUrl: string, patterns: RegExp[], what: string): JsfForm {
-  const actions = listMenuActions(html);
+  const actions = listMenuActions(html).filter((a) => !isWriteAction(a));
   let action: string | undefined;
   for (const p of patterns) {
     action = actions.find((a) => p.test(a.slice(a.indexOf("#{"))));
@@ -31,11 +45,13 @@ export function menuActionForm(html: string, pageUrl: string, patterns: RegExp[]
   if (!action) throw new ParseError(`Item de menu "${what}" não encontrado no portal.`);
   const $ = loadHtml(html);
   const prefix = action.slice(0, action.indexOf(":A]")).replace(/_j_id.*$/, "");
-  let form = $("form").filter((_, el) => {
-    const id = ($(el).attr("id") ?? $(el).attr("name") ?? "").replace(/:/g, "_");
-    return id.length > 0 && prefix.startsWith(id);
-  });
-  if (!form.length) form = $("form[id^='menu']");
+  // O formulário certo é o de id mais longo que é prefixo exato da ação (ex.: menu:form_menu_discente).
+  const candidatos = $("form")
+    .toArray()
+    .map((el) => ({ el, id: ($(el).attr("id") ?? $(el).attr("name") ?? "").replace(/:/g, "_") }))
+    .filter(({ id }) => id.length > 0 && (prefix === id || prefix.startsWith(id + "_")))
+    .sort((a, b) => b.id.length - a.id.length);
+  const form = candidatos[0] ? $(candidatos[0].el) : $("form[id^='menu']");
   if (!form.length) throw new ParseError("Formulário do menu do portal não encontrado.");
   const base = formFromElement($, form.first(), pageUrl);
   const formId = form.first().attr("id") ?? form.first().attr("name") ?? "";

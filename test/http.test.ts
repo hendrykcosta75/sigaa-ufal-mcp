@@ -64,15 +64,54 @@ describe("SigaaHttp", () => {
     expect(sleeps).toEqual([500]);
     expect(http.requestCount).toBe(2);
   });
-  it("mantém o método em 307 e desiste após redirects demais", async () => {
-    const methods: string[] = [];
-    const fetchImpl = (async (_: string, init: RequestInit) => {
-      methods.push(init.method!);
-      return new Response(null, { status: 307, headers: { location: "/loop" } });
+  it("desiste após redirects demais", async () => {
+    let calls = 0;
+    const fetchImpl = (async () => {
+      calls++;
+      return new Response(null, { status: 302, headers: { location: "/loop" } });
     }) as unknown as typeof fetch;
     const http = new SigaaHttp({ baseUrl: "https://x.invalid", fetchImpl, minIntervalMs: 0 });
-    await expect(http.post("/loop", {})).rejects.toThrow(/Redirecionamentos demais/);
-    expect(new Set(methods)).toEqual(new Set(["POST"]));
+    await expect(http.get("/loop")).rejects.toThrow(/Redirecionamentos demais/);
+    expect(calls).toBe(10);
+  });
+  it("não reenvia formulário (senha) em 307/308; GET em 307 segue", async () => {
+    const seen: string[] = [];
+    const fetchImpl = (async (url: string, init: RequestInit) => {
+      seen.push(`${init.method} ${new URL(url).pathname}`);
+      if (url.endsWith("/a")) return new Response(null, { status: 307, headers: { location: "/b" } });
+      return new Response("ok", { headers: { "content-type": "text/html" } });
+    }) as unknown as typeof fetch;
+    const http = new SigaaHttp({ baseUrl: "https://x.invalid", fetchImpl, minIntervalMs: 0 });
+    await expect(http.post("/a", { "user.senha": "x" })).rejects.toThrow(/reenviaria o formulário/);
+    expect(seen).toEqual(["POST /a"]);
+    await expect(http.get("/a")).resolves.toMatchObject({ text: "ok" });
+  });
+  it("só aceita https e nunca sai da origem configurada", async () => {
+    expect(() => new SigaaHttp({ baseUrl: "http://x.invalid" })).toThrow(/https/);
+    expect(() => new SigaaHttp({ baseUrl: "não é url" })).toThrow(/inválida/);
+    const seen: string[] = [];
+    const fetchImpl = (async (url: string, init: RequestInit) => {
+      seen.push(`${url} ${(init.headers as Record<string, string>).Cookie ?? ""}`);
+      return new Response(null, {
+        status: 302,
+        headers: { location: url.includes("down") ? "http://x.invalid/b" : "https://evil.invalid/b" },
+      });
+    }) as unknown as typeof fetch;
+    const http = new SigaaHttp({ baseUrl: "https://x.invalid", fetchImpl, minIntervalMs: 0 });
+    http.jar.load({ JSESSIONID: "abc" });
+    await expect(http.get("/a")).rejects.toThrow(/outro endereço \(https:\/\/evil.invalid\)/);
+    await expect(http.get("/down")).rejects.toThrow(/outro endereço \(http:\/\/x.invalid\)/);
+    await expect(http.post("https://evil.invalid/logar.do", { a: "b" })).rejects.toThrow(/outro endereço/);
+    expect(seen.every((s) => s.startsWith("https://x.invalid/"))).toBe(true);
+  });
+  it("rejeita erro HTTP e resposta gigante", async () => {
+    const fetchImpl = (async (url: string) => {
+      if (url.endsWith("/500")) return new Response("erro", { status: 500 });
+      return new Response("x", { headers: { "content-length": String(50 * 1024 * 1024) } });
+    }) as unknown as typeof fetch;
+    const http = new SigaaHttp({ baseUrl: "https://x.invalid", fetchImpl, minIntervalMs: 0 });
+    await expect(http.get("/500")).rejects.toThrow(/erro HTTP 500/);
+    await expect(http.get("/grande")).rejects.toThrow(/grande demais/);
   });
   it("executa navegações uma por vez, mesmo quando uma falha", async () => {
     const http = new SigaaHttp({ baseUrl: "https://x.invalid", minIntervalMs: 0 });

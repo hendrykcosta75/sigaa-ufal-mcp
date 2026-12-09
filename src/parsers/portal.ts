@@ -72,8 +72,10 @@ export function parseLabelValueTable($: CheerioAPI, root: ReturnType<CheerioAPI>
 /** Separa "COMP123 - ALGORITMOS" em código e nome. */
 export function splitCodigoNome(texto: string): { codigo: string | null; nome: string } {
   const t = oneLine(texto);
-  const m = t.match(/^([A-Z]{2,}[A-Z0-9]*\d[A-Z0-9]*)\s+-\s+(.+)$/);
-  return m?.[1] && m[2] ? { codigo: m[1], nome: m[2] } : { codigo: null, nome: t };
+  const m = t.match(/^([A-Z][A-Z0-9]+) - (.+)$/);
+  return m?.[1] && m[2] && /^[A-Z]{2}/.test(m[1]) && /\d/.test(m[1])
+    ? { codigo: m[1], nome: m[2] }
+    : { codigo: null, nome: t };
 }
 
 /** Turmas do período atual no quadro "Turmas do Semestre" do portal. */

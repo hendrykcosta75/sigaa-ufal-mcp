@@ -25,8 +25,8 @@ async function step(name: string, fn: () => Promise<unknown>) {
 }
 
 await step("perfil", () => sigaa.perfil());
-const turmas = await sigaa.turmas().catch(() => []);
-await step("turmas", async () => turmas);
+let turmas: Awaited<ReturnType<typeof sigaa.turmas>> = [];
+await step("turmas", async () => (turmas = await sigaa.turmas()));
 await step("turmas (todos os períodos)", () => sigaa.turmas(true));
 await step("atividades", () => sigaa.atividades());
 await step("boletim", () => sigaa.boletim());

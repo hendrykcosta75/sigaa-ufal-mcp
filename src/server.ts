@@ -27,6 +27,7 @@ const turmaArg = z
   .min(2)
   .describe("Turma do período atual: código (ex.: COMP123), trecho do nome ou idTurma. Veja sigaa_turmas.");
 
+const ORDEM_TURNO: Record<string, number> = { Manhã: 1, Tarde: 2, Noite: 3 };
 export function createServer(sigaa: Sigaa): McpServer {
   const server = new McpServer({ name: "sigaa-ufal", version: VERSION });
 
@@ -93,7 +94,7 @@ export function createServer(sigaa: Sigaa): McpServer {
       grade.sort(
         (a, b) =>
           a.diaNumero - b.diaNumero ||
-          a.turno.localeCompare(b.turno) ||
+          (ORDEM_TURNO[a.turno] ?? 9) - (ORDEM_TURNO[b.turno] ?? 9) ||
           (a.aulas[0] ?? 0) - (b.aulas[0] ?? 0),
       );
       return grade;

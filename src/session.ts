@@ -9,9 +9,9 @@
  * - Outras falhas de login esperam um intervalo crescente (1, 2, 4… até 60 minutos).
  * - Nada de credencial em log, erro ou arquivo: o estado guarda só uma derivação scrypt curta do login.
  */
-import { scryptSync } from "node:crypto";
-import { chmod, mkdir, readFile, rename, writeFile } from "node:fs/promises";
-import { dirname } from "node:path";
+import { randomBytes, scryptSync } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import { writePrivateAtomic } from "./fsutil.js";
 import {
   classifyPage,
   chooseBond,
@@ -32,6 +32,10 @@ export interface Credentials {
 }
 
 export interface SessionState {
+  /** Sal aleatório da impressão digital (hex). */
+  salt: string;
+  /** Matrícula pedida em SIGAA_MATRICULA quando os cookies foram salvos ("" = nenhuma). */
+  matricula: string;
   /** Derivação scrypt curta de usuário+senha+endereço: muda quando a credencial muda. */
   fingerprint: string;
   cookies: Record<string, string>;
@@ -55,13 +59,17 @@ const BASE_BACKOFF = 60 * 1000;
  * Impressão digital da credencial, guardada no arquivo de estado para saber se a senha mudou.
  * Usa scrypt (lento de propósito) para que o arquivo não sirva para adivinhar a senha offline.
  */
-export function fingerprint(creds: Credentials, baseUrl: string): string {
-  const salt = `sigaa-ufal-mcp\n${baseUrl}\n${creds.username}`;
-  return scryptSync(creds.password, salt, 12).toString("hex");
+export function fingerprint(creds: Credentials, baseUrl: string, salt: string): string {
+  return scryptSync(`${baseUrl}\n${creds.username}\n${creds.password}`, salt, 16, {
+    N: 32768,
+    maxmem: 64 * 1024 * 1024,
+  }).toString("hex");
 }
 
-export function emptyState(fp: string): SessionState {
+export function emptyState(fp: string, salt: string): SessionState {
   return {
+    salt,
+    matricula: "",
     fingerprint: fp,
     cookies: {},
     loginAttempts: [],
@@ -73,12 +81,10 @@ export function emptyState(fp: string): SessionState {
 
 export class SigaaSession {
   private state: SessionState;
-  private loaded = false;
+  private loading: Promise<void> | null = null;
   private verified = false;
   private readonly maxLoginsPerHour: number;
   private readonly now: () => number;
-  /** Página do portal mais recente, para evitar um GET extra logo após o login. */
-  lastPortal: HttpResponse | null = null;
   /** Logins feitos por este processo. */
   loginCount = 0;
 
@@ -89,7 +95,7 @@ export class SigaaSession {
   ) {
     this.maxLoginsPerHour = opts.maxLoginsPerHour ?? 3;
     this.now = opts.now ?? Date.now;
-    this.state = emptyState(fingerprint(creds, http.baseUrl));
+    this.state = emptyState("", "");
   }
 
   /** Estado atual, sem cookies (para a ferramenta de status). */
@@ -110,13 +116,20 @@ export class SigaaSession {
     };
   }
 
-  private async load(): Promise<void> {
-    if (this.loaded) return;
-    this.loaded = true;
+  /** Lê o estado salvo uma vez por processo. Chamadas simultâneas esperam a mesma leitura. */
+  private load(): Promise<void> {
+    this.loading ??= this.readState();
+    return this.loading;
+  }
+
+  private async readState(): Promise<void> {
     try {
       const saved = JSON.parse(await readFile(this.opts.stateFile, "utf8")) as Partial<SessionState>;
-      if (saved.fingerprint === this.state.fingerprint) {
+      const salt = typeof saved.salt === "string" && /^[0-9a-f]{32}$/.test(saved.salt) ? saved.salt : null;
+      if (salt && saved.fingerprint === fingerprint(this.creds, this.http.baseUrl, salt)) {
         this.state = { ...this.state, ...saved };
+        // Vínculo pedido mudou: a sessão salva pode ser de outro curso. Descarta os cookies (a trava fica).
+        if ((saved.matricula ?? "") !== (this.creds.matricula ?? "")) this.state.cookies = {};
       } else if (Array.isArray(saved.loginAttempts)) {
         // Credencial nova: libera a trava, mas mantém a contagem de logins da última hora.
         this.state.loginAttempts = saved.loginAttempts;
@@ -124,28 +137,30 @@ export class SigaaSession {
     } catch {
       // Sem estado salvo: começa do zero.
     }
+    if (!this.state.salt) {
+      const salt = randomBytes(16).toString("hex");
+      this.state.salt = salt;
+      this.state.fingerprint = fingerprint(this.creds, this.http.baseUrl, salt);
+    }
     this.http.jar.load(this.state.cookies);
   }
 
   private async save(): Promise<void> {
     this.state.cookies = this.http.jar.toJSON();
+    this.state.matricula = this.creds.matricula ?? "";
     const now = this.now();
     this.state.loginAttempts = this.state.loginAttempts.filter((t) => now - t < HOUR);
-    await mkdir(dirname(this.opts.stateFile), { recursive: true, mode: 0o700 });
-    const tmp = `${this.opts.stateFile}.tmp`;
-    await writeFile(tmp, JSON.stringify(this.state), { mode: 0o600 });
-    await chmod(tmp, 0o600);
-    await rename(tmp, this.opts.stateFile);
+    await writePrivateAtomic(this.opts.stateFile, JSON.stringify(this.state));
   }
 
   /** Garante sessão válida e devolve a página do portal. Faz no máximo um login. */
   async ensure(): Promise<HttpResponse> {
     await this.load();
     if (this.http.jar.size > 0) {
+      // Erro de rede ou HTTP (ex.: SIGAA fora do ar) sobe sem gastar login nem descartar a sessão.
       const portal = await this.http.get(PORTAL_PATH);
       if (classifyPage(portal.text, portal.url) === "portal-discente") {
         this.verified = true;
-        this.lastPortal = portal;
         await this.save();
         return portal;
       }
@@ -158,7 +173,6 @@ export class SigaaSession {
   /** Marca a sessão como perdida (ex.: expirou no meio da navegação). */
   async invalidate(): Promise<void> {
     this.verified = false;
-    this.lastPortal = null;
     this.http.jar.clear();
     await this.save();
   }
@@ -207,30 +221,40 @@ export class SigaaSession {
     await this.save();
 
     let page: HttpResponse;
+    let kind: PageKind;
     try {
       const loginPage = await this.http.get(LOGIN_PAGE_PATH);
       const form = parseLoginForm(loginPage.text, loginPage.url);
+      if (!new URL(form.action).pathname.startsWith("/sigaa/logar.do")) {
+        throw new SigaaError("formulário de login com destino inesperado");
+      }
       form.fields["user.login"] = this.creds.username;
       form.fields["user.senha"] = this.creds.password;
       page = await this.http.post(form.action, form.fields, loginPage.url);
-    } catch (e) {
-      return this.fail("backoff", e instanceof SigaaError ? e.message : "erro de rede");
-    }
 
-    let kind: PageKind = classifyPage(page.text, page.url);
-    if (kind === "escolha-vinculo") {
-      const bond = chooseBond(parseBondChoices(page.text, page.url), this.creds.matricula);
-      if (bond) {
+      kind = classifyPage(page.text, page.url);
+      if (kind === "escolha-vinculo") {
+        const bond = chooseBond(parseBondChoices(page.text, page.url), this.creds.matricula);
+        if (!bond) {
+          return this.fail(
+            "lock",
+            this.creds.matricula
+              ? "SIGAA_MATRICULA não corresponde a nenhum vínculo da conta"
+              : "nenhum vínculo de discente encontrado (defina SIGAA_MATRICULA)",
+          );
+        }
         page = await this.http.get(bond.url, page.url);
         kind = classifyPage(page.text, page.url);
       }
-    }
-    if (kind === "login-invalido") return this.fail("lock", "usuário ou senha inválidos");
-    if (kind === "login-bloqueado") return this.fail("lock", "o SIGAA informou bloqueio por tentativas");
-    if (kind !== "portal-discente") {
-      // Telas intermediárias (avisos, questionários) costumam liberar o portal com um GET direto.
-      page = await this.http.get(PORTAL_PATH, page.url);
-      kind = classifyPage(page.text, page.url);
+      if (kind === "login-invalido") return this.fail("lock", "usuário ou senha inválidos");
+      if (kind === "login-bloqueado") return this.fail("lock", "o SIGAA informou bloqueio por tentativas");
+      if (kind !== "portal-discente") {
+        // Telas intermediárias (avisos, questionários) costumam liberar o portal com um GET direto.
+        page = await this.http.get(PORTAL_PATH, page.url);
+        kind = classifyPage(page.text, page.url);
+      }
+    } catch (e) {
+      return this.fail("backoff", e instanceof SigaaError ? e.message : "erro de rede");
     }
     if (kind !== "portal-discente") {
       return this.fail(
@@ -243,7 +267,6 @@ export class SigaaSession {
     this.state.consecutiveFailures = 0;
     this.state.retryAfter = null;
     this.verified = true;
-    this.lastPortal = page;
     await this.save();
     return page;
   }

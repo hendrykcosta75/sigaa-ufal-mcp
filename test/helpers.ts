@@ -14,6 +14,8 @@ export interface FakeOptions {
   afterLogin?: "portal" | "vinculos" | "bloqueado" | "estranha";
   /** Faz o portal responder como sessão expirada na próxima chamada autenticada. */
   expireNext?: () => boolean;
+  /** Expira a sessão numa requisição específica (ex.: no POST que abre a turma). */
+  expireOn?: (req: { method: string; path: string; body: Record<string, string> }) => boolean;
 }
 
 /** SIGAA falso: responde às rotas usadas pelo conector com as fixtures, em ISO-8859-1. */
@@ -65,7 +67,7 @@ export function fakeSigaa(opts: FakeOptions = {}) {
     if (url.pathname === "/sigaa/avisos.jsf") return html("<html><body><p>Aviso qualquer</p></body></html>");
     if (url.pathname === "/sigaa/expirada.jsp") return html("<html><body>Sua sessão expirou</body></html>");
 
-    if (!authed || opts.expireNext?.()) {
+    if (!authed || opts.expireNext?.() || opts.expireOn?.({ method, path: url.pathname, body })) {
       live.delete(sid);
       return redirect("/sigaa/expirada.jsp");
     }
@@ -91,7 +93,11 @@ export function fakeSigaa(opts: FakeOptions = {}) {
       if (body["formMenu:j_id_jsp_2"]) return html(fixture("noticias.html"));
       if (body["formMenu:j_id_jsp_5"]) return html(fixture("tarefas.html"));
     }
-    if (url.pathname === "/sigaa/ava/NoticiaTurma/listar.jsf") return html(fixture("noticia.html"));
+    if (url.pathname === "/sigaa/ava/NoticiaTurma/listar.jsf") {
+      return html(
+        fixture("noticia.html").replace("Link no fórum.", `Link no fórum. Notícia ${body.id ?? "?"}.`),
+      );
+    }
     return html("<html><body>404</body></html>", 404);
   }) as typeof fetch;
 

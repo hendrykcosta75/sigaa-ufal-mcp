@@ -30,3 +30,11 @@ export class SessionExpiredError extends SigaaError {
     this.name = "SessionExpiredError";
   }
 }
+
+/** O SIGAA respondeu com erro HTTP (4xx/5xx). */
+export class HttpStatusError extends SigaaError {
+  constructor(readonly status: number) {
+    super(`O SIGAA respondeu com erro HTTP ${status}. Tente de novo mais tarde.`);
+    this.name = "HttpStatusError";
+  }
+}

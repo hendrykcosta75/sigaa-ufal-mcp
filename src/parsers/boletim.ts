@@ -32,7 +32,8 @@ export function parseBoletim(html: string): PeriodoBoletim[] {
     seen.add(table);
     const t = $(table);
     if (t.find("table").length) continue; // tabela de layout que contém outras
-    const headerRow = t.find("thead tr").last().length ? t.find("thead tr").last() : t.find("tr").first();
+    const temThead = t.find("thead tr").length > 0;
+    const headerRow = temThead ? t.find("thead tr").last() : t.find("tr").first();
     const headers = headerRow
       .children("th, td")
       .toArray()
@@ -47,7 +48,8 @@ export function parseBoletim(html: string): PeriodoBoletim[] {
     const periodo = (caption.match(PERIODO_RE) ?? before.match(PERIODO_RE))?.[1] ?? null;
 
     const disciplinas: DisciplinaBoletim[] = [];
-    const bodyRows = t.find("tbody tr").length ? t.find("tbody tr") : t.find("tr").slice(1);
+    // Sem <thead>, o parser cria um <tbody> implícito que inclui a linha de cabeçalho: pula a 1ª.
+    const bodyRows = temThead ? t.find("tbody tr") : t.find("tr").slice(1);
     bodyRows.each((_, tr) => {
       const cells = $(tr).children("td").toArray();
       if (cells.length < headers.length - 1) return;

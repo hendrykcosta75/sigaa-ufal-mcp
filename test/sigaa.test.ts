@@ -222,3 +222,118 @@ describe("resolveTurma", () => {
     expect(() => resolveTurma([], "x")).toThrow(/nenhuma/);
   });
 });
+
+describe("achados da revisão (sessão e navegação)", () => {
+  it("chamadas simultâneas na partida respeitam a trava salva (sem login)", async () => {
+    const fake = fakeSigaa();
+    await expect(make(fake, "errada").perfil()).rejects.toThrow(LoginBlockedError);
+    expect(fake.logins()).toBe(1);
+    const s = make(fake, "errada");
+    const [st, perfil] = await Promise.allSettled([s.status(), s.perfil()]);
+    expect(st.status === "fulfilled" && st.value.travado).toBeTruthy();
+    expect(perfil.status).toBe("rejected");
+    expect(fake.logins()).toBe(1);
+  });
+
+  it("sessão reaproveitada que expira no meio da navegação faz um único relogin", async () => {
+    const fake = fakeSigaa();
+    await make(fake).perfil();
+    let once = true;
+    const fake2 = fakeSigaa({
+      expireOn: (r) => (r.method === "POST" && !!r.body.idTurma && once ? !(once = false) : false),
+    });
+    // Mesmo SIGAA falso precisa conhecer a sessão: usa o próprio fake2 do começo.
+    await make(fake2).perfil();
+    const s = make(fake2);
+    expect((await s.notasTurma("COMP001")).situacao).toBe("APROVADO");
+    expect(fake2.logins()).toBe(2);
+    expect(fake.logins()).toBe(1);
+  });
+
+  it("se a chamada já logou, expirar de novo não gera segundo login", async () => {
+    const fake = fakeSigaa({ expireOn: (r) => r.method === "POST" && !!r.body.idTurma });
+    await expect(make(fake).notasTurma("COMP001")).rejects.toThrow(/expirou/);
+    expect(fake.logins()).toBe(1);
+  });
+
+  it("avisos com conteúdo abrem a notícia certa e detectam expiração entre notícias", async () => {
+    const fake = fakeSigaa();
+    const r = await make(fake).avisos("COMP001", true, 2);
+    expect(r[0]!.conteudo).toContain("Notícia 501");
+    expect(r[1]!.conteudo).toContain("Notícia 502");
+    let gets = 0;
+    const fake2 = fakeSigaa({
+      expireOn: (q) => q.method === "GET" && q.path.endsWith("discente.jsf") && ++gets === 2,
+    });
+    await make(fake2).perfil();
+    gets = 0;
+    const r2 = await make(fake2).avisos("COMP001", true, 2);
+    expect(r2[1]!.conteudo).toContain("Notícia 502");
+    expect(fake2.logins()).toBe(2);
+  });
+
+  it("vínculo: matrícula inexistente trava; trocar SIGAA_MATRICULA descarta a sessão", async () => {
+    const fake = fakeSigaa({ afterLogin: "vinculos" });
+    await expect(make(fake, "senha-certa", { SIGAA_MATRICULA: "naoexiste" }).perfil()).rejects.toThrow(
+      /não corresponde a nenhum vínculo/,
+    );
+    const fake2 = fakeSigaa({ afterLogin: "vinculos" });
+    dir = await mkdtemp(join(tmpdir(), "sigaa-test-"));
+    await make(fake2).perfil();
+    await make(fake2).perfil();
+    expect(fake2.logins()).toBe(1);
+    await make(fake2, "senha-certa", { SIGAA_MATRICULA: "20980000" }).perfil();
+    expect(fake2.logins()).toBe(2);
+  });
+
+  it("SIGAA fora do ar não gasta login nem descarta a sessão salva", async () => {
+    const fake = fakeSigaa();
+    await make(fake).perfil();
+    let down = true;
+    const failing = (async (input: string | URL | Request, init?: RequestInit) =>
+      down ? new Response("fora", { status: 503 }) : fake.fetchImpl(input, init)) as typeof fetch;
+    const config = configFromEnv({
+      SIGAA_USERNAME: "aluno",
+      SIGAA_PASSWORD: "senha-certa",
+      SIGAA_BASE_URL: BASE,
+      SIGAA_STATE_DIR: dir,
+    });
+    const s = new Sigaa({ ...config, fetchImpl: failing, minIntervalMs: 0, now: () => clock });
+    await expect(s.perfil()).rejects.toThrow(/HTTP 503/);
+    down = false;
+    await expect(s.perfil()).resolves.toMatchObject({ nome: "ALUNO DE TESTE" });
+    expect(fake.logins()).toBe(1);
+  });
+
+  it("erro de rede depois do POST de login (no vínculo) também espera", async () => {
+    const fake = fakeSigaa({ afterLogin: "vinculos" });
+    const flaky = (async (input: string | URL | Request, init?: RequestInit) => {
+      if (String(input).includes("escolhaVinculo")) throw new TypeError("fetch failed");
+      return fake.fetchImpl(input, init);
+    }) as typeof fetch;
+    const config = configFromEnv({
+      SIGAA_USERNAME: "aluno",
+      SIGAA_PASSWORD: "senha-certa",
+      SIGAA_BASE_URL: BASE,
+      SIGAA_STATE_DIR: dir,
+    });
+    const s = new Sigaa({ ...config, fetchImpl: flaky, minIntervalMs: 0, now: () => clock });
+    await expect(s.perfil()).rejects.toThrow(/erro de rede/);
+    expect((await s.status()).proximaTentativaPermitida).not.toBeNull();
+  });
+
+  it("arquivo de estado guarda sal aleatório e não a senha", async () => {
+    await make(fakeSigaa()).perfil();
+    const raw = await readFile(await stateFile(), "utf8");
+    expect(raw).not.toContain("senha-certa");
+    expect(JSON.parse(raw).salt).toMatch(/^[0-9a-f]{32}$/);
+    expect((await stat(await stateFile())).mode & 0o777).toBe(0o600);
+    expect((await stat(dir)).mode & 0o777).toBe(0o700);
+  });
+
+  it("sem pasta pessoal nem SIGAA_STATE_DIR, usa homedir do sistema", () => {
+    const c = configFromEnv({ SIGAA_USERNAME: "a", SIGAA_PASSWORD: "b" });
+    expect(c.stateDir).toMatch(/\.cache[/\\]sigaa-ufal-mcp$/);
+    expect(c.stateDir.startsWith(".")).toBe(false);
+  });
+});

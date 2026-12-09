@@ -28,7 +28,9 @@ export function classifyPage(html: string, url: string): PageKind {
 
   if (path.includes("expirada") || text.includes("sua sessao expirou")) return "sessao-expirada";
   if (
-    /bloquead|excedeu o numero|muitas tentativas|tentativas de acesso|aguarde alguns minutos/.test(text) &&
+    /(usuario|acesso|conta|login|senha)[^.\n]{0,40}bloquead[oa]|temporariamente bloquead|excedeu o numero|muitas tentativas|tentativas de acesso|aguarde alguns minutos/.test(
+      text,
+    ) &&
     !$("#portal-discente, #turmas-portal").length
   ) {
     return "login-bloqueado";
@@ -40,8 +42,8 @@ export function classifyPage(html: string, url: string): PageKind {
   if (path.includes("vinculos") || /escolha (o|um) vinculo|selecione (o|um) vinculo/.test(text)) {
     return "escolha-vinculo";
   }
+  // Exige marca do próprio portal no HTML: uma página de erro servida no mesmo caminho não conta.
   if (
-    path.includes("/portais/discente") ||
     $("#turmas-portal, #avaliacao-portal, #agenda-docente").length > 0 ||
     text.includes("portal do discente")
   ) {
@@ -76,11 +78,12 @@ export function parseBondChoices(html: string, pageUrl: string): BondChoice[] {
   return out;
 }
 
-/** Escolhe o vínculo de discente; com `matricula`, o que a contiver. */
+/**
+ * Escolhe o vínculo de discente; com `matricula`, exatamente o que a contiver.
+ * Falha fechado: matrícula que não casa, ou nenhum vínculo de discente, devolve `undefined`
+ * (nunca entra num vínculo de servidor ou docente por acaso).
+ */
 export function chooseBond(choices: BondChoice[], matricula?: string): BondChoice | undefined {
-  if (matricula) {
-    const byMatricula = choices.find((c) => c.descricao.includes(matricula));
-    if (byMatricula) return byMatricula;
-  }
-  return choices.find((c) => c.discente) ?? choices[0];
+  if (matricula) return choices.find((c) => c.discente && c.descricao.includes(matricula));
+  return choices.find((c) => c.discente);
 }

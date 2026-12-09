@@ -7,7 +7,8 @@ import { ParseError } from "../errors.js";
 export function findTurmaMenuForm(html: string, pageUrl: string, labels: string[]): JsfForm {
   const $ = loadHtml(html);
   const wanted = labels.map(normalize);
-  const items = $("div.itemMenu").toArray();
+  // Só o menu lateral da turma: nunca um "itemMenu" que apareça no conteúdo.
+  const items = $("#formMenu div.itemMenu, .menuTurma div.itemMenu").toArray();
   for (const want of wanted) {
     const item = items.find((el) => normalize($(el).text()) === want);
     if (!item) continue;
@@ -52,7 +53,11 @@ export function parseNotasTurma(html: string): NotasTurma {
   const headRows = table.find("thead tr").toArray();
   const row1 = headRows[0] ? $(headRows[0]).children("th, td").toArray() : [];
   const row2 = headRows[1] ? $(headRows[1]).children("th, td").toArray() : [];
-  const total = row1.reduce((n, th) => n + Number($(th).attr("colspan") ?? 1), 0);
+  const spanOf = (th: (typeof row1)[number]) => {
+    const n = Math.trunc(Number($(th).attr("colspan") ?? 1));
+    return Number.isFinite(n) ? Math.min(Math.max(n, 1), 100) : 1;
+  };
+  const total = row1.reduce((n, th) => n + spanOf(th), 0);
   const row2Absolute = row2.length === total;
 
   interface Leaf {
@@ -60,12 +65,19 @@ export function parseNotasTurma(html: string): NotasTurma {
     el: (typeof row2)[number] | undefined;
     label: string;
   }
+  // Com rowspan no cabeçalho, toda coluna sem rowspan tem subcélula(s) na 2ª linha, mesmo com colspan 1.
+  const rowspanOf = (th: (typeof row1)[number]) => Number($(th).attr("rowspan") ?? 1) || 1;
+  const usaRowspan = row1.some((th) => rowspanOf(th) > 1);
   const leaves: Leaf[] = [];
   let seq = 0;
   for (const th of row1) {
     const grupo = oneLine($(th).text());
-    const span = Number($(th).attr("colspan") ?? 1);
-    if (span === 1) {
+    const span = spanOf(th);
+    if (usaRowspan && rowspanOf(th) > 1) {
+      leaves.push({ grupo, el: undefined, label: grupo });
+      continue;
+    }
+    if (span === 1 && !usaRowspan) {
       if (row2Absolute) seq++;
       leaves.push({ grupo, el: undefined, label: grupo });
       continue;
@@ -97,7 +109,13 @@ export function parseNotasTurma(html: string): NotasTurma {
       return;
     }
     const id = ($(leaf.el).attr("id") ?? "").replace(/^aval_/, "");
-    const input = (prefix: string) => (id ? ($(`input#${prefix}_${id}`).attr("value") ?? null) : null);
+    const input = (prefix: string) =>
+      id
+        ? ($("input")
+            .filter((_, el) => $(el).attr("id") === `${prefix}_${id}`)
+            .first()
+            .attr("value") ?? null)
+        : null;
     const nome = input("denAval") ?? leaf.label;
     if (!id && /^(media|nota|resultado)?$/i.test(normalize(leaf.label))) {
       out.resumo[`${leaf.grupo} (média)`] = raw;
@@ -135,7 +153,10 @@ export function parseFrequencia(html: string): Frequencia {
     let faltas: number | null = null;
     const n = normalize(registro);
     if (n === "presente") faltas = 0;
-    else if (/falta/.test(n)) faltas = Number(registro.replace(/\D/g, "") || 1);
+    else if (/falta/.test(n) && !/nao lancad|sem registro/.test(n)) {
+      const num = registro.match(/\d+/)?.[0];
+      faltas = num && !/^\d{1,2}\/\d/.test(registro.slice(registro.indexOf(num))) ? Number(num) : 1;
+    }
     aulas.push({ data, registro, faltas });
   });
   const text = normalize($("body").text());
@@ -164,7 +185,20 @@ export function parseNoticias(html: string, pageUrl: string): Noticia[] {
     if (cells.length < 2) return;
     const titulo = oneLine(cells.eq(0).text());
     if (!titulo) return;
-    const onclick = $(tr).find("[onclick*='getElementById']").first().attr("onclick");
+    // Só o botão de visualizar, na coluna de ações (nunca editar/remover de um perfil de monitor).
+    const ver = cells
+      .slice(2)
+      .find("[onclick*='getElementById']")
+      .filter((_, el) => {
+        const rotulo = normalize(
+          `${$(el).text()} ${$(el).attr("title") ?? ""} ${$(el).find("img").attr("alt") ?? ""} ${$(el).find("img").attr("title") ?? ""}`,
+        );
+        return (
+          /\b(ver|visualizar|exibir|view|abrir)\b/.test(rotulo) &&
+          !/excluir|remover|apagar|editar|alterar/.test(rotulo)
+        );
+      });
+    const onclick = ver.first().attr("onclick");
     let form: JsfForm | null = null;
     if (onclick) {
       try {
@@ -203,22 +237,36 @@ export function parseTarefas(html: string): Tarefa[] {
   $(".listing").each((_, table) => {
     const legend = normalize($(table).closest("fieldset").children("legend").text());
     const emGrupo = legend.includes("grupo");
-    const rows = $(table).find("tr[class]").toArray();
-    for (let i = 0; i < rows.length; i += 2) {
-      const cells = $(rows[i]).children("td");
+    const rows = $(table)
+      .find("tr")
+      .toArray()
+      .filter((tr) => $(tr).children("td").length > 0);
+    for (let i = 0; i < rows.length; i++) {
+      const row = $(rows[i]);
+      const cells = row.children("td");
       if (cells.length < 3) continue;
       const titulo = oneLine(cells.eq(1).text());
       if (!titulo) continue;
+      // A linha seguinte é a descrição só quando tem uma única célula (colspan).
+      const next = rows[i + 1] ? $(rows[i + 1]) : null;
+      const temDescricao = next !== null && next.children("td").length === 1;
+      if (temDescricao) i++;
       const datas = parseBrDates(cells.eq(2).text());
       const nota = normalize(cells.eq(3).text());
+      const acoes = row
+        .find("a, [onclick], img")
+        .toArray()
+        .map((el) => normalize(`${$(el).text()} ${$(el).attr("title") ?? ""} ${$(el).attr("alt") ?? ""}`));
       out.push({
         titulo,
-        descricao: clean(blockText($, $(rows[i + 1]))),
+        descricao: temDescricao && next ? clean(blockText($, next)) : "",
         inicio: datas[0] ?? null,
         fim: datas[1] ?? null,
         valeNota: nota === "sim" ? true : nota === "nao" ? false : null,
         emGrupo,
-        enviada: cells.eq(6).find("[onclick]").length > 0,
+        enviada: acoes.some((a) =>
+          /(ver|visualizar|consultar) (o )?envio|ver resposta|alterar envio/.test(a),
+        ),
       });
     }
   });

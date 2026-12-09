@@ -3,7 +3,8 @@
  * Nenhuma operação aqui altera dados no SIGAA: só abrimos páginas de consulta.
  */
 import { createHash } from "node:crypto";
-import { chmod, mkdir, writeFile } from "node:fs/promises";
+import { homedir } from "node:os";
+import { writePrivateAtomic } from "./fsutil.js";
 import { join } from "node:path";
 import { SigaaHttp, type HttpResponse } from "./http.js";
 import { PORTAL_PATH, SigaaSession, type Credentials } from "./session.js";
@@ -22,7 +23,7 @@ import {
 import { menuActionForm } from "./parsers/menu.js";
 import { parseBoletim } from "./parsers/boletim.js";
 import { normalize } from "./parsers/text.js";
-import { SessionExpiredError, SigaaError } from "./errors.js";
+import { ParseError, SessionExpiredError, SigaaError } from "./errors.js";
 import type { JsfForm } from "./parsers/jsf.js";
 
 export interface SigaaConfig {
@@ -44,8 +45,12 @@ export function configFromEnv(env: NodeJS.ProcessEnv = process.env): SigaaConfig
   if (!username || !password) {
     throw new SigaaError("Defina SIGAA_USERNAME e SIGAA_PASSWORD (veja .env.example).");
   }
-  const home = env.HOME ?? env.USERPROFILE ?? ".";
-  const stateDir = env.SIGAA_STATE_DIR || join(home, ".cache", "sigaa-ufal-mcp");
+  let stateDir = env.SIGAA_STATE_DIR;
+  if (!stateDir) {
+    const home = env.HOME || env.USERPROFILE || homedir();
+    if (!home) throw new SigaaError("Sem pasta pessoal: defina SIGAA_STATE_DIR.");
+    stateDir = join(home, ".cache", "sigaa-ufal-mcp");
+  }
   const positive = (v: string | undefined, d: number) => (v && Number(v) > 0 ? Number(v) : d);
   return {
     baseUrl: (env.SIGAA_BASE_URL || "https://sigaa.sig.ufal.br").replace(/\/+$/, ""),
@@ -147,7 +152,10 @@ export class Sigaa {
   private async abrirTurma(portal: HttpResponse, turma: string, menu?: string[]): Promise<HttpResponse> {
     const turmas = parseTurmasPortal(portal.text, portal.url);
     const alvo = resolveTurma(turmas, turma);
-    if (!alvo.form) throw new SigaaError(`A turma "${alvo.nome}" não tem link de turma virtual no portal.`);
+    // Só abre o link se ele for mesmo de turma (tem idTurma): nunca outro botão da linha.
+    if (!alvo.form || !alvo.form.fields["idTurma"]) {
+      throw new SigaaError(`A turma "${alvo.nome}" não tem link de turma virtual no portal.`);
+    }
     let page = await this.submit(alvo.form, portal.url);
     if (!isTurmaVirtual(page.text)) throw new SigaaError("O SIGAA não abriu a turma virtual.");
     if (menu) page = await this.submit(findTurmaMenuForm(page.text, page.url, menu), page.url);
@@ -179,7 +187,10 @@ export class Sigaa {
         const lista =
           i === 0
             ? page
-            : await this.abrirTurma(await this.http.get(PORTAL_PATH), turma, ["Notícias", "Noticias"]);
+            : await this.abrirTurma(this.check(await this.http.get(PORTAL_PATH)), turma, [
+                "Notícias",
+                "Noticias",
+              ]);
         const atual = parseNoticias(lista.text, lista.url)[i]?.form ?? form;
         const detalhe = await this.submit(atual, lista.url);
         out[i]!.conteudo = parseNoticiaConteudo(detalhe.text);
@@ -197,7 +208,7 @@ export class Sigaa {
       const form = menuActionForm(
         portal.text,
         portal.url,
-        [/relatorioNotasAluno/i, /notas/i],
+        [/relatorioNotasAluno/i],
         "Consultar Minhas Notas",
       );
       const page = await this.submit(form, portal.url);
@@ -206,28 +217,39 @@ export class Sigaa {
   }
 
   historico(): Promise<Documento> {
-    return this.documento([/historico/i], "Emitir Histórico", "historico");
+    return this.documento(
+      [/portalDiscente\.historico\b/i, /\.emitirHistorico\b/i],
+      "Emitir Histórico",
+      "historico",
+      /historico escolar/,
+    );
   }
 
   comprovanteMatricula(): Promise<Documento> {
     return this.documento(
-      [/atestadoMatricula/i, /comprovante/i, /atestado/i],
+      [/atestadoMatricula/i],
       "Atestado de Matrícula",
       "comprovante-matricula",
+      /atestado de matricula|comprovante de matricula|declaracao de matricula/,
     );
   }
 
-  private documento(patterns: RegExp[], what: string, nome: string): Promise<Documento> {
+  /**
+   * Emite um documento pelo menu do portal e salva localmente. Um HTML só é aceito se tiver a
+   * `marca` do documento: página de erro nunca vira arquivo "válido".
+   */
+  private documento(patterns: RegExp[], what: string, nome: string, marca: RegExp): Promise<Documento> {
     return this.run(async (portal) => {
       const form = menuActionForm(portal.text, portal.url, patterns, what);
       const page = await this.submit(form, portal.url);
       const pdf = /pdf/i.test(page.contentType) || page.body.subarray(0, 5).toString("latin1") === "%PDF-";
+      if (!pdf && !marca.test(normalize(page.text))) {
+        throw new ParseError(`O SIGAA não devolveu o documento "${what}".`);
+      }
       const ext = pdf ? "pdf" : "html";
-      await mkdir(this.config.downloadDir, { recursive: true, mode: 0o700 });
       const stamp = new Date((this.config.now ?? Date.now)()).toISOString().slice(0, 10);
       const arquivo = join(this.config.downloadDir, `${nome}-${stamp}.${ext}`);
-      await writeFile(arquivo, page.body, { mode: 0o600 });
-      await chmod(arquivo, 0o600);
+      await writePrivateAtomic(arquivo, page.body);
       return { arquivo, tipo: pdf ? "application/pdf" : "text/html", bytes: page.body.length };
     });
   }

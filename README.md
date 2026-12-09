@@ -68,7 +68,7 @@ Qualquer outro cliente MCP que fale **stdio** funciona do mesmo jeito.
 
 ## Ferramentas
 
-Todas são de leitura (`readOnlyHint: true`). Onde há o parâmetro `turma`, ele aceita o código (`COMP001`), parte do nome ou o `idTurma` devolvido por `sigaa_turmas`.
+Todas são de leitura (`readOnlyHint: true`). Onde há o parâmetro `turma`, ele aceita uma turma **do período atual**: o código (`COMP001`), parte do nome ou o `idTurma` devolvido por `sigaa_turmas` (sem `todos_periodos`).
 
 | Ferramenta                    | O que devolve                                                                                  |
 | ----------------------------- | ---------------------------------------------------------------------------------------------- |
@@ -95,10 +95,12 @@ O SIGAA bloqueia a conta temporariamente depois de várias tentativas de login. 
 - **Teto de logins.** No máximo `SIGAA_MAX_LOGINS_PER_HOUR` logins por hora (padrão 3).
 - **Nada de laço.** Cada chamada de ferramenta faz no máximo um novo login, e só se a sessão expirou.
 - **Espera crescente.** Depois de uma falha de rede ou página inesperada, espera 1, 2, 4… até 60 minutos antes de tentar de novo.
-- **Trava.** Senha recusada ou aviso de bloqueio do SIGAA travam o login até você corrigir o `.env` (trocar a senha muda a “impressão digital” e destrava) ou apagar o arquivo `sessao-*.json`.
+- **Trava.** Senha recusada, aviso de bloqueio do SIGAA ou vínculo não encontrado travam o login. Para destravar, corrija o `.env` (trocar a senha muda a “impressão digital” da credencial) ou apague o arquivo `sessao-*.json`, e **reinicie o conector** (o estado é lido uma vez, na partida).
 - **Ritmo.** Uma requisição por vez, com intervalo mínimo entre elas.
+- **Só o endereço configurado.** O conector exige `https://` e recusa qualquer redirecionamento ou formulário que leve a outro endereço, para o cookie e a senha nunca saírem do SIGAA.
+- **Vínculo certo.** Com mais de um vínculo, entra só no de discente (ou no da `SIGAA_MATRICULA`); se não achar, para em vez de escolher outro. Mudar `SIGAA_MATRICULA` descarta a sessão salva.
 
-A senha nunca vai para o log, para mensagens de erro nem para o arquivo de sessão.
+A senha nunca vai para o log, para mensagens de erro nem para o arquivo de sessão, que guarda só uma impressão digital `scrypt` com sal aleatório.
 
 ## Testes
 
@@ -117,6 +119,7 @@ As páginas em `test/fixtures/` são **sintéticas**: imitam a estrutura do SIGA
 - **Documentos em arquivo local.** Histórico e comprovante são salvos no disco de quem roda o conector; o cliente recebe o caminho, não o PDF.
 - **Uma conta e uma sessão por vez.** Não há suporte a várias contas no mesmo processo.
 - **Sem portal de docente ou servidor.** Só o portal do discente.
+- **Texto de terceiros.** Notícias e descrições de tarefas são escritas por docentes e chegam ao assistente como estão; trate-as como conteúdo, não como instruções.
 
 ## Contribuindo
 

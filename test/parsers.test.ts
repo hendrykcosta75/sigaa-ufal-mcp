@@ -20,7 +20,8 @@ import {
   parseNotasTurma,
   parseTarefas,
 } from "../src/parsers/turma-virtual.js";
-import { listMenuActions, menuActionForm } from "../src/parsers/menu.js";
+import { isWriteAction, listMenuActions, menuActionForm } from "../src/parsers/menu.js";
+import { decodeBody } from "../src/http.js";
 import { parseBoletim } from "../src/parsers/boletim.js";
 import { ParseError } from "../src/errors.js";
 
@@ -118,7 +119,8 @@ describe("login", () => {
     expect(choices).toHaveLength(3);
     expect(chooseBond(choices)?.url).toContain("vinculo=2");
     expect(chooseBond(choices, "20980000")?.url).toContain("vinculo=3");
-    expect(chooseBond(choices, "naoexiste")?.url).toContain("vinculo=2");
+    expect(chooseBond(choices, "naoexiste")).toBeUndefined();
+    expect(chooseBond(choices.filter((c) => !c.discente))).toBeUndefined();
     expect(chooseBond([])).toBeUndefined();
   });
 });
@@ -331,9 +333,9 @@ describe("menu do portal", () => {
       "atestadoMatricula",
     );
     expect(() => menuActionForm(html, PORTAL, [/naoexiste/], "x")).toThrow(ParseError);
-    expect(() => menuActionForm("'m_menu:A]#{ a.historico }'", PORTAL, [/historico/], "x")).toThrow(
-      /menu do portal/,
-    );
+    expect(() =>
+      menuActionForm("<script>x('m_menu:A]#{ a.historico }')</script>", PORTAL, [/historico/], "x"),
+    ).toThrow(/menu do portal/);
   });
 });
 
@@ -358,5 +360,97 @@ describe("boletim", () => {
     });
     expect(b[1]!.disciplinas[0]).toMatchObject({ codigo: "COMP001", disciplina: "ALGORITMOS SINTÉTICOS" });
     expect(parseBoletim("<table class='listagem'><tr><td><table></table></td></tr></table>")).toEqual([]);
+  });
+});
+
+describe("achados da revisão", () => {
+  it("decodifica charset entre aspas", () => {
+    expect(decodeBody(Buffer.from("ação", "utf8"), 'text/html; charset="UTF-8"')).toBe("ação");
+  });
+  it("aviso de bloqueador de pop-ups não é bloqueio de conta; página de erro no caminho do portal não é portal", () => {
+    const popup = "<html><body><p>Desabilite o bloqueador de pop-ups.</p><p>Continuar</p></body></html>";
+    expect(classifyPage(popup, `${BASE}/sigaa/avisos.jsf`)).toBe("desconhecida");
+    expect(classifyPage("<html><body>Seu acesso foi bloqueado.</body></html>", `${BASE}/x`)).toBe(
+      "login-bloqueado",
+    );
+    expect(classifyPage("<html><body>Erro interno</body></html>", PORTAL)).toBe("desconhecida");
+  });
+  it("menu ignora ações de escrita, texto fora de <script> e escolhe o formulário mais específico", () => {
+    const html = `<html><head><script>
+      var m = ['menu_form_menu_discente_j_id_1_menu:A]#{ matricula.cancelarHistorico }',
+               'menu_form_menu_discente_j_id_2_menu:A]#{ portalDiscente.historico }'];
+    </script></head><body>
+      <p>'menu_form_menu_discente_j_id_3_menu:A]#{ falso.historico }'</p>
+      <form id="menu" action="/errado"><input type="hidden" name="x" value="1"/></form>
+      <form id="menu:form_menu_discente" action="/sigaa/portais/discente/discente.jsf"></form>
+    </body></html>`;
+    expect(listMenuActions(html)).toHaveLength(2);
+    expect(isWriteAction("m:A]#{ matricula.cancelarHistorico }")).toBe(true);
+    expect(isWriteAction("m:A]#{ portalDiscente.historico }")).toBe(false);
+    const form = menuActionForm(html, PORTAL, [/historico/i], "Histórico");
+    expect(form.fields.jscook_action).toContain("portalDiscente.historico");
+    expect(form.action).toBe(PORTAL);
+  });
+  it("notícia só abre pelo botão de visualizar da coluna de ações", () => {
+    const html = `<form id="f" action="/sigaa/ava/NoticiaTurma/listar.jsf"></form><table class="listing">
+      <tr><td><a onclick="jsfcljs(document.getElementById('f'),{'remover':'1'},'')">Aviso</a></td><td>01/11/2026</td>
+      <td><a title="Remover" onclick="jsfcljs(document.getElementById('f'),{'remover':'1'},'')">x</a></td></tr>
+      <tr><td>Outro</td><td>02/11/2026</td>
+      <td><a onclick="jsfcljs(document.getElementById('f'),{'id':'9'},'')"><img alt="Visualizar"/></a></td></tr></table>`;
+    const n = parseNoticias(html, `${BASE}/sigaa/ava/index.jsf`);
+    expect(n[0]!.form).toBeNull();
+    expect(n[1]!.form?.fields.id).toBe("9");
+  });
+  it("menu da turma só no menu lateral", () => {
+    const html = `<form id="formMenu" action="/a"></form><div id="conteudo">
+      <a onclick="jsfcljs(document.getElementById('formMenu'),{'x':'1'},'')"><div class="itemMenu">Ver Notas</div></a></div>`;
+    expect(() => findTurmaMenuForm(html, `${BASE}/sigaa/ava/index.jsf`, ["Ver Notas"])).toThrow(ParseError);
+  });
+  it("notas com rowspan e unidade de uma coluna; colspan absurdo e id hostil não quebram", () => {
+    const html = `<input type="hidden" id="denAval_1" value="Unid 1"/><input type="hidden" id="denAval_2" value="P2"/>
+      <table class="tabelaRelatorio"><thead>
+      <tr><th rowspan="2">Matrícula</th><th rowspan="2">Nome</th><th>Unid. 1</th><th colspan="2">Unid. 2</th><th rowspan="2">Faltas</th><th rowspan="2">Sit.</th></tr>
+      <tr><th id="aval_1">N1</th><th id="aval_2">P2</th><th>Média</th></tr></thead>
+      <tbody><tr><td>20990000</td><td>ALUNO DE TESTE</td><td>6,0</td><td>5,0</td><td>7,5</td><td>0</td><td>APROVADO</td></tr></tbody></table>`;
+    const r = parseNotasTurma(html);
+    expect(r.avaliacoes.map((a) => [a.avaliacao, a.nota])).toEqual([
+      ["Unid 1", 6],
+      ["P2", 5],
+    ]);
+    expect(r.resumo["Unid. 2 (média)"]).toBe("7,5");
+    expect(r.situacao).toBe("APROVADO");
+    const hostil = `<table class="tabelaRelatorio"><thead><tr><th colspan="100000000">X</th></tr>
+      <tr><th id='aval_"],x'>A</th></tr></thead><tbody><tr><td>1</td></tr></tbody></table>`;
+    expect(() => parseNotasTurma(hostil)).not.toThrow();
+  });
+  it("código de disciplina sem backtracking", () => {
+    const t0 = Date.now();
+    expect(splitCodigoNome("A".repeat(5000) + " -").codigo).toBeNull();
+    expect(Date.now() - t0).toBeLessThan(200);
+  });
+  it("frequência: falta sem número conta 1, não lançada fica nula, data não vira número", () => {
+    const html = `<table class="listing">
+      <tr><td>01/09/2026</td><td>Falta</td></tr>
+      <tr><td>02/09/2026</td><td>2 Falta(s) - 04/09</td></tr>
+      <tr><td>03/09/2026</td><td>Falta não lançada</td></tr></table>`;
+    expect(parseFrequencia(html).aulas.map((a) => a.faltas)).toEqual([1, 2, null]);
+  });
+  it("tarefas com cabeçalho e sem linha de descrição; enviada pelo rótulo", () => {
+    const html = `<fieldset><legend>Tarefas Individuais</legend><table class="listing">
+      <thead><tr class="header"><th></th><th>Título</th><th>Período</th><th>Nota</th><th></th><th></th></tr></thead><tbody>
+      <tr class="odd"><td></td><td>Lista A</td><td>de 01/11/2026 até 05/11/2026</td><td>Sim</td><td></td><td><a onclick="x">Enviar</a></td></tr>
+      <tr class="even"><td></td><td>Lista B</td><td>de 06/11/2026 até 09/11/2026</td><td>Não</td><td></td><td><a onclick="y" title="Visualizar envio">ok</a></td></tr>
+      <tr class="even"><td colspan="6">Descrição B</td></tr></tbody></table></fieldset>`;
+    expect(parseTarefas(html).map((t) => [t.titulo, t.descricao, t.enviada])).toEqual([
+      ["Lista A", "", false],
+      ["Lista B", "Descrição B", true],
+    ]);
+  });
+  it("boletim sem thead não vira disciplina falsa", () => {
+    const html = `<table class="tabelaRelatorio"><caption>2026.1</caption>
+      <tr><td>Disciplina</td><td>Situação</td></tr>
+      <tr><td>COMP001 - ALGORITMOS</td><td>APROVADO</td></tr></table>`;
+    const b = parseBoletim(html);
+    expect(b[0]!.disciplinas.map((d) => d.disciplina)).toEqual(["ALGORITMOS"]);
   });
 });

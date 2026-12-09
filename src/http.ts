@@ -2,6 +2,7 @@
  * HTTP para o SIGAA: cookies, redirecionamentos manuais, ISO-8859-1, ritmo mínimo entre
  * requisições e uma requisição por vez (o SIGAA guarda o estado da navegação JSF na sessão).
  */
+import { HttpStatusError, SigaaError } from "./errors.js";
 
 export const DEFAULT_USER_AGENT =
   "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
@@ -95,6 +96,7 @@ export function decodeBody(body: Buffer, contentType: string): string {
   const charset = contentType
     .match(/charset=([^;]+)/i)?.[1]
     ?.trim()
+    .replace(/^["']|["']$/g, "")
     .toLowerCase();
   const label = charset && charset !== "iso-8859-1" ? charset : "latin1";
   try {
@@ -104,9 +106,14 @@ export function decodeBody(body: Buffer, contentType: string): string {
   }
 }
 
+/** Tamanho máximo de uma resposta do SIGAA (protege contra resposta gigante). */
+export const MAX_RESPONSE_BYTES = 20 * 1024 * 1024;
+
 export class SigaaHttp {
   readonly jar = new CookieJar();
   readonly baseUrl: string;
+  /** Origem (esquema + host + porta) do SIGAA. Nenhuma requisição sai dela. */
+  readonly origin: string;
   private readonly userAgent: string;
   private readonly minIntervalMs: number;
   private readonly timeoutMs: number;
@@ -120,6 +127,14 @@ export class SigaaHttp {
 
   constructor(opts: HttpOptions) {
     this.baseUrl = opts.baseUrl.replace(/\/+$/, "");
+    let parsed: URL;
+    try {
+      parsed = new URL(this.baseUrl);
+    } catch {
+      throw new SigaaError("SIGAA_BASE_URL inválida.");
+    }
+    if (parsed.protocol !== "https:") throw new SigaaError("SIGAA_BASE_URL precisa usar https://.");
+    this.origin = parsed.origin;
     this.userAgent = opts.userAgent ?? DEFAULT_USER_AGENT;
     this.minIntervalMs = opts.minIntervalMs ?? 800;
     this.timeoutMs = opts.timeoutMs ?? 30_000;
@@ -128,8 +143,16 @@ export class SigaaHttp {
     this.now = opts.now ?? Date.now;
   }
 
-  url(path: string): string {
-    return new URL(path, this.baseUrl + "/").href;
+  /** Resolve `path` contra o SIGAA e recusa qualquer endereço fora da origem configurada. */
+  url(path: string, base: string = this.baseUrl + "/"): string {
+    const target = new URL(path, base);
+    if (target.origin !== this.origin) {
+      throw new SigaaError(
+        `Recusado: o SIGAA tentou levar a outro endereço (${target.protocol}//${target.host}). ` +
+          "Cookies e senha só vão para o endereço configurado.",
+      );
+    }
+    return target.href;
   }
 
   /** Executa `fn` com exclusividade: uma navegação por vez. */
@@ -186,15 +209,26 @@ export class SigaaHttp {
       const location = res.headers.get("location");
       if (res.status >= 300 && res.status < 400 && location) {
         referer = url;
-        url = new URL(location, url).href;
+        url = this.url(location, url);
         redirects.push(url);
+        if ((res.status === 307 || res.status === 308) && body !== undefined) {
+          // 307/308 reenviaria o formulário (no login, a senha). O SIGAA não usa isso: recusamos.
+          throw new SigaaError("Recusado: redirecionamento que reenviaria o formulário.");
+        }
         if (res.status !== 307 && res.status !== 308) {
           currentMethod = "GET";
           body = undefined;
         }
         continue;
       }
+      if (res.status >= 400) {
+        await res.body?.cancel().catch(() => undefined);
+        throw new HttpStatusError(res.status);
+      }
+      const declared = Number(res.headers.get("content-length") ?? 0);
+      if (declared > MAX_RESPONSE_BYTES) throw new SigaaError("Resposta do SIGAA grande demais.");
       const buf = Buffer.from(await res.arrayBuffer());
+      if (buf.length > MAX_RESPONSE_BYTES) throw new SigaaError("Resposta do SIGAA grande demais.");
       const contentType = res.headers.get("content-type") ?? "";
       return {
         status: res.status,
@@ -205,6 +239,6 @@ export class SigaaHttp {
         redirects,
       };
     }
-    throw new Error("Redirecionamentos demais no SIGAA.");
+    throw new SigaaError("Redirecionamentos demais no SIGAA.");
   }
 }
