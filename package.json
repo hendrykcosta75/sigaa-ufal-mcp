@@ -42,21 +42,34 @@
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
     "cheerio": "^1.1.2",
-    "domhandler": "^5.0.3",
-    "parse5": "^7.3.0",
-    "parse5-htmlparser2-tree-adapter": "^7.1.0",
+    "domhandler": "^6.0.1",
+    "domutils": "file:vendor/domutils-compat",
+    "parse5": "^8.1.1",
+    "parse5-htmlparser2-tree-adapter": "^8.0.2",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
-    "@types/node": "^26.6.11",
+    "@types/node": "^26.6.12",
     "@vitest/coverage-v8": "^5.1.2",
     "esbuild": "0.28.2",
-    "eslint": "^10.16.0",
-    "globals": "^17.15.0",
-    "prettier": "^3.6.2",
+    "eslint": "^10.17.0",
+    "globals": "^17.15.1",
+    "prettier": "^3.10.3",
     "typescript": "^5.9.3",
-    "typescript-eslint": "^8.46.0",
+    "typescript-eslint": "^8.79.0",
     "vitest": "^5.1.2"
+  },
+  "overrides": {
+    "parse5": "$parse5",
+    "parse5-htmlparser2-tree-adapter": "$parse5-htmlparser2-tree-adapter",
+    "parse5-parser-stream": "^8.1.1",
+    "domhandler": "$domhandler",
+    "domutils": "$domutils",
+    "dom-serializer": "^3.2.0",
+    "domelementtype": "^3.0.0",
+    "htmlparser2": "^12.0.0",
+    "css-select": "^6.0.0",
+    "css-what": "^8.1.0"
   }
 }

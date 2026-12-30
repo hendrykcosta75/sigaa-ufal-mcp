@@ -16,6 +16,7 @@ Servidor MCP em TypeScript (ESM, Node ≥ 22) que lê o SIGAA da UFAL por scrapi
 - `src/executor-entry.ts`: entrada do pacote do app do Executor (`npm run bundle:executor`).
 - `src/server.ts`: registro das ferramentas MCP.
 - `src/parsers/*`: funções puras HTML → dados. Toda mudança de layout do SIGAA se resolve aqui.
+- `vendor/domutils-compat`: ponte que deixa o cheerio 1.2 rodar sobre domutils 4 / parse5 8 (versões sem os alertas de segurança). Ver o README da pasta antes de mexer nas `overrides` do `package.json`.
 - `test/fixtures/*`: HTML **sintético**. `test/helpers.ts` simula o SIGAA inteiro com `fetch` falso.
 
 ## Regras
