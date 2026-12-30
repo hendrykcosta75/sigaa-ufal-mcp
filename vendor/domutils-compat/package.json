@@ -1,0 +1,21 @@
+{
+  "name": "domutils",
+  "version": "4.1.2-compat.0",
+  "private": true,
+  "description": "domutils 4 com os helpers de tipo (isTag etc.) que o domutils 3 reexportava do domhandler. Só para cheerio-select/css-select; ver README.md.",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "import": "./index.js",
+      "require": "./index.cjs"
+    }
+  },
+  "main": "./index.cjs",
+  "types": "./index.d.ts",
+  "dependencies": {
+    "domhandler": "^6.0.1",
+    "domutils-real": "npm:domutils@^4.1.2"
+  }
+}
