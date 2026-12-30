@@ -4,6 +4,7 @@ import { clean, normalize, oneLine, parseBrDates, parseNumber } from "../src/par
 import { decodeHorario } from "../src/parsers/horario.js";
 import { formFromOnclick, loadHtml, parseJsObjectLiteral } from "../src/parsers/jsf.js";
 import {
+  avisoDestinoSeguro,
   chooseBond,
   classifyPage,
   parseAvisoContinuar,
@@ -650,6 +651,37 @@ describe("aviso depois do login", () => {
       <input type="submit" name="f:ok" value="Continuar &gt;&gt;" onclick="document.getElementById('load').style.display='block'" />
       </form><div id="load"></div></body></html>`;
     expect(parseAvisoContinuar(html, url)?.fields).toEqual({ v: "1", "f:ok": "Continuar >>" });
+  });
+
+  it("destino do POST só em caminho comum dentro de /sigaa/", () => {
+    const ok = [
+      "/sigaa/telaAvisoLogon.jsf",
+      "/sigaa/telaAvisoLogon.jsf;jsessionid=AB12.node1",
+      "/sigaa/telaAvisoLogon.jsf?x=1",
+    ];
+    const recusados = [
+      "/outro/acao.do",
+      "/sigaa/../admin",
+      "/sigaa/..\\admin",
+      "/sigaa/%2e%2e/admin",
+      "/sigaa/..;/outro/acao.do",
+      "/sigaa/..;jsessionid=abc",
+      "/sigaa/x;jsessionid=abc%2f..%2fadmin",
+      "/sigaa/x;jsessionid=abc;other=1",
+      "/sigaa/x%3b/acao.do",
+      "/sigaa/.;jsessionid=abc",
+      "/sigaa/questionario/salvarResposta.jsf",
+    ];
+    for (const p of ok) expect(avisoDestinoSeguro(`${BASE}${p}`), p).toBe(true);
+    for (const p of recusados) expect(avisoDestinoSeguro(`${BASE}${p}`), p).toBe(false);
+  });
+
+  it("recusa nome com separador ou acento de 'não visualizar'", () => {
+    const page = (attrs: string) =>
+      `<html><body><form id="f" action="/sigaa/telaAvisoLogon.jsf"><input type="submit" ${attrs} value="Continuar" /></form></body></html>`;
+    for (const attrs of [`name="btn_nao_visualizar"`, `id="nao-exibir"`, `name="nãoMostrar"`]) {
+      expect(parseAvisoContinuar(page(attrs), url), attrs).toBeNull();
+    }
   });
 
   it("sem Continuar (ou só 'não visualizar') devolve null", () => {

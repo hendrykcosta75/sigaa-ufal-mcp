@@ -64,7 +64,7 @@ const PORTAL_MARKS = "#portal-discente, #turmas-portal, #avaliacao-portal, #agen
 /** Só avanço neutro: "Continuar", "Continuar >>", "Continuar »", "Continuar para o portal". */
 const CONTINUAR = /^continuar(?:\s*(?:>+|»|para o (?:portal|sistema)))?$/;
 /** "Não visualizar mais" e parecidos gravam preferência; também casa nomes como btnNaoVisualizar. */
-const NAO_VISUALIZAR = /nao ?(visualizar|exibir|mostrar)/i;
+const NAO_VISUALIZAR = /nao[\s_-]?(visualizar|exibir|mostrar)/i;
 const BUTTONS = "input[type='submit'], input[type='button'], button, a[onclick]";
 /** Campos em que a pessoa responde algo: um form com eles não é só um aviso e nunca é enviado. */
 const ENTRADA_DE_DADOS =
@@ -97,7 +97,9 @@ function continueButtons($: ReturnType<typeof loadHtml>) {
   return $(BUTTONS).filter((_, el) => {
     const node = $(el);
     const label = buttonLabel(node);
-    const ids = `${node.attr("name") ?? ""} ${node.attr("id") ?? ""} ${node.attr("onclick") ?? ""}`;
+    const ids = normalize(
+      `${node.attr("name") ?? ""} ${node.attr("id") ?? ""} ${node.attr("onclick") ?? ""}`,
+    );
     return (
       CONTINUAR.test(label) &&
       submitsForm(node) &&
@@ -134,6 +136,22 @@ export function parseAvisoContinuar(html: string, pageUrl: string): JsfForm | nu
   const name = button.attr("name");
   if (name) base.fields[name] = button.attr("value") ?? "";
   return base;
+}
+
+/**
+ * O POST do aviso só vai para um caminho comum dentro de /sigaa/: sem parâmetros de caminho (";",
+ * fora um jsessionid simples no fim), sem "%" (codificação que o proxy ou o container podem desfazer),
+ * sem segmento "." ou ".." e sem verbo de escrita. O parser de URL já troca a barra invertida por "/"
+ * e resolve "..", então o que sobra para barrar é o que o container ainda interpretaria.
+ */
+export function avisoDestinoSeguro(action: string): boolean {
+  const destino = new URL(action).pathname.replace(/;jsessionid=[A-Za-z0-9._-]+$/i, "");
+  return (
+    destino.startsWith("/sigaa/") &&
+    !/[;%\\]/.test(destino) &&
+    !/(?:^|\/)\.\.?(?:\/|$)/.test(destino) &&
+    !ACAO_DE_ESCRITA.test(normalize(destino))
+  );
 }
 
 export interface BondChoice {

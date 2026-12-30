@@ -20,6 +20,8 @@ export interface FakeOptions {
     | "aviso-sempre"
     | "aviso-ciente"
     | "aviso-desvio";
+  /** Action do form no fake "aviso-desvio" (padrão: /sigaa/..;/outro/acao.do). */
+  avisoAction?: string;
   /** Faz o portal responder como sessão expirada na próxima chamada autenticada. */
   expireNext?: () => boolean;
   /** Expira a sessão numa requisição específica (ex.: no POST que abre a turma). */
@@ -83,7 +85,7 @@ export function fakeSigaa(opts: FakeOptions = {}) {
       if (continuar && opts.afterLogin !== "aviso-sempre")
         return redirect("/sigaa/portais/discente/discente.jsf");
       if (opts.afterLogin === "aviso-desvio") {
-        return html(`<html><body><form action="/sigaa/..;/outro/acao.do" method="post">
+        return html(`<html><body><form action="${opts.avisoAction ?? "/sigaa/..;/outro/acao.do"}" method="post">
           <input type="submit" name="f:ok" value="Continuar" /></form></body></html>`);
       }
       if (opts.afterLogin === "aviso-ciente") {
