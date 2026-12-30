@@ -266,6 +266,8 @@ export class SigaaSession {
           }
         } else if (kind === "aviso-logon") {
           const aviso = parseAvisoContinuar(page.text, page.url);
+          // Aviso com outro botão (Ciente, OK...): segue para o GET direto do portal abaixo.
+          if (!aviso) break;
           if (!new URL(aviso.action).pathname.startsWith("/sigaa/")) {
             throw new SigaaError("aviso depois do login com destino inesperado");
           }

@@ -155,6 +155,13 @@ describe("login e sessão", () => {
     expect(fake.logins()).toBe(1);
   });
 
+  it("aviso sem Continuar (outro botão) cai no GET direto do portal, sem POST no aviso", async () => {
+    const fake = fakeSigaa({ afterLogin: "aviso-ciente" });
+    await expect(make(fake).perfil()).resolves.toMatchObject({ nome: "ALUNO DE TESTE" });
+    expect(fake.log.some((l) => l.method === "POST" && l.path === "/sigaa/telaAvisoLogon.jsf")).toBe(false);
+    expect(fake.logins()).toBe(1);
+  });
+
   it("aviso que volta sempre não vira laço: para no limite e falha com espera", async () => {
     const fake = fakeSigaa({ afterLogin: "aviso-sempre" });
     await expect(make(fake).perfil()).rejects.toThrow(/página inesperada/);

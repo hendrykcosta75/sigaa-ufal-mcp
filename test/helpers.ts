@@ -11,7 +11,7 @@ export interface FakeOptions {
   username?: string;
   password?: string;
   /** Resposta do POST de login quando a senha confere (padrão: portal). */
-  afterLogin?: "portal" | "vinculos" | "bloqueado" | "estranha" | "aviso" | "aviso-sempre";
+  afterLogin?: "portal" | "vinculos" | "bloqueado" | "estranha" | "aviso" | "aviso-sempre" | "aviso-ciente";
   /** Faz o portal responder como sessão expirada na próxima chamada autenticada. */
   expireNext?: () => boolean;
   /** Expira a sessão numa requisição específica (ex.: no POST que abre a turma). */
@@ -58,7 +58,7 @@ export function fakeSigaa(opts: FakeOptions = {}) {
       const after = opts.afterLogin ?? "portal";
       if (after === "vinculos") return redirect("/sigaa/vinculos.jsf", `JSESSIONID=${id}; Path=/`);
       if (after === "bloqueado") return html(fixture("login-bloqueado.html"));
-      if (after === "aviso" || after === "aviso-sempre") {
+      if (after === "aviso" || after === "aviso-sempre" || after === "aviso-ciente") {
         return redirect("/sigaa/telaAvisoLogon.jsf", `JSESSIONID=${id}; Path=/`);
       }
       if (after === "estranha") {
@@ -74,6 +74,10 @@ export function fakeSigaa(opts: FakeOptions = {}) {
       const continuar = method === "POST" && body["formAviso:btnContinuar"] && body["javax.faces.ViewState"];
       if (continuar && opts.afterLogin !== "aviso-sempre")
         return redirect("/sigaa/portais/discente/discente.jsf");
+      if (opts.afterLogin === "aviso-ciente") {
+        return html(`<html><body><form action="/sigaa/telaAvisoLogon.jsf" method="post">
+          <p>Comunicado</p><input type="submit" name="f:ciente" value="Ciente" /></form></body></html>`);
+      }
       return html(fixture("aviso-logon.html"));
     }
     if (url.pathname === "/sigaa/avisos.jsf") return html("<html><body><p>Aviso qualquer</p></body></html>");

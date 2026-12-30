@@ -87,15 +87,16 @@ function continueButtons($: ReturnType<typeof loadHtml>) {
  * Tela de aviso depois do login (telaAvisoLogon.jsf: questionários, comunicados).
  * Monta o envio do botão "Continuar", como o clique no navegador: campos do formulário
  * (com o ViewState) mais o nome/valor do botão, ou o objeto do onclick JSF.
+ * Sem um "Continuar" utilizável devolve null: quem chama tenta o GET direto do portal.
  */
-export function parseAvisoContinuar(html: string, pageUrl: string): JsfForm {
+export function parseAvisoContinuar(html: string, pageUrl: string): JsfForm | null {
   const $ = loadHtml(html);
   const button = continueButtons($).first();
-  if (!button.length) throw new ParseError("Aviso depois do login sem botão Continuar.");
+  if (!button.length) return null;
   const onclick = button.attr("onclick") ?? "";
   if (/jsfcljs|getElementById/.test(onclick)) return formFromOnclick($, onclick, pageUrl);
   const form = button.closest("form");
-  if (!form.length) throw new ParseError("Botão Continuar fora de formulário.");
+  if (!form.length) return null;
   const base = formFromElement($, form, pageUrl);
   const name = button.attr("name");
   if (name) base.fields[name] = button.attr("value") ?? "";

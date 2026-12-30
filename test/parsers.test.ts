@@ -594,7 +594,7 @@ describe("aviso depois do login", () => {
   });
 
   it("monta o POST do Continuar com ViewState e o botão, sem o 'não visualizar'", () => {
-    const form = parseAvisoContinuar(fixture("aviso-logon.html"), url);
+    const form = parseAvisoContinuar(fixture("aviso-logon.html"), url)!;
     expect(form.action).toBe(url);
     expect(form.fields).toEqual({
       formAviso: "formAviso",
@@ -609,19 +609,19 @@ describe("aviso depois do login", () => {
       <a href="#" onclick="if(typeof jsfcljs == 'function'){jsfcljs(document.getElementById('f'),{'f:nao':'f:nao'},'');}return false">Não visualizar mais</a>
       <a href="#" onclick="if(typeof jsfcljs == 'function'){jsfcljs(document.getElementById('f'),{'f:cont':'f:cont'},'');}return false">Continuar &gt;&gt;</a>
       </form></body></html>`;
-    expect(parseAvisoContinuar(link, url).fields).toEqual({
+    expect(parseAvisoContinuar(link, url)?.fields).toEqual({
       "javax.faces.ViewState": "v1",
       "f:cont": "f:cont",
     });
     const button = `<html><body><form action="/sigaa/telaAvisoLogon.jsf"><input type="hidden" name="a" value="1" />
       <button name="ok" value="x">Continuar</button></form></body></html>`;
-    expect(parseAvisoContinuar(button, url).fields).toEqual({ a: "1", ok: "x" });
+    expect(parseAvisoContinuar(button, url)?.fields).toEqual({ a: "1", ok: "x" });
   });
 
-  it("sem Continuar (ou só 'não visualizar') falha com ParseError", () => {
+  it("sem Continuar (ou só 'não visualizar') devolve null", () => {
     const only = `<html><body><form action="/x"><input type="submit" name="n" value="Não visualizar mais essa mensagem" /></form></body></html>`;
-    expect(() => parseAvisoContinuar(only, url)).toThrow(ParseError);
+    expect(parseAvisoContinuar(only, url)).toBeNull();
     const outside = `<html><body><button>Continuar</button></body></html>`;
-    expect(() => parseAvisoContinuar(outside, url)).toThrow(ParseError);
+    expect(parseAvisoContinuar(outside, url)).toBeNull();
   });
 });
