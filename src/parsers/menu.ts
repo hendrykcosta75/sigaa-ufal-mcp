@@ -9,7 +9,7 @@ import { formFromElement, loadHtml, type JsfForm } from "./jsf.js";
 import { ParseError } from "../errors.js";
 
 /** Verbos de ações que alteram dados: nunca são disparadas, mesmo que casem com um padrão. */
-const ACAO_DE_ESCRITA =
+export const ACAO_DE_ESCRITA =
   /cadastr|salvar|gravar|enviar|submeter|excluir|remover|apagar|trancar|matricul(?!a\b)|alterar|atualizar|cancelar|solicitar|confirmar|inscrever|editar/i;
 
 /** Todas as ações JSCookMenu encontradas nos <script> da página. */

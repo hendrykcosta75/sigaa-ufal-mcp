@@ -618,6 +618,40 @@ describe("aviso depois do login", () => {
     expect(parseAvisoContinuar(button, url)?.fields).toEqual({ a: "1", ok: "x" });
   });
 
+  it("conteúdo do portal com 'não visualizar mais' e um Continuar não vira aviso", () => {
+    const portal = fixture("portal-ufal.html").replace(
+      "</body>",
+      `<p>Notícia: clique em não visualizar mais</p><form action="/sigaa/x.jsf"><input type="submit" value="Continuar" /></form></body>`,
+    );
+    expect(classifyPage(portal, `${BASE}/sigaa/portais/discente/discente.jsf`)).toBe("portal-discente");
+  });
+
+  it("recusa Continuar com escrita, preferência, link sem jsfcljs ou form com campos de resposta", () => {
+    const page = (inner: string) =>
+      `<html><body><form id="f" action="/sigaa/telaAvisoLogon.jsf"><input type="hidden" name="javax.faces.ViewState" value="v" />${inner}</form></body></html>`;
+    const recusados = [
+      `<input type="submit" name="f:ok" value="Continuar e aceitar" />`,
+      `<input type="submit" name="f:ok" value="Continuar para o questionário" />`,
+      `<input type="submit" name="f:btnNaoVisualizar" value="Continuar" />`,
+      `<input type="submit" name="f:confirmar" value="Continuar" />`,
+      `<input type="button" name="f:ok" value="Continuar" />`,
+      `<button type="button" name="f:ok">Continuar</button>`,
+      `<a href="#" onclick="mostrar()">Continuar</a>`,
+      `<input type="checkbox" name="f:nao" checked /><input type="submit" name="f:ok" value="Continuar" />`,
+      `<select name="f:r"><option>1</option></select><input type="submit" name="f:ok" value="Continuar" />`,
+      `<textarea name="f:t"></textarea><input type="submit" name="f:ok" value="Continuar" />`,
+      `<input name="f:t" /><input type="submit" name="f:ok" value="Continuar" />`,
+    ];
+    for (const inner of recusados) expect(parseAvisoContinuar(page(inner), url), inner).toBeNull();
+  });
+
+  it("submit com onclick auxiliar (sem jsfcljs) envia o form com nome/valor do botão", () => {
+    const html = `<html><body><form id="f" action="/sigaa/telaAvisoLogon.jsf"><input type="hidden" name="v" value="1" />
+      <input type="submit" name="f:ok" value="Continuar &gt;&gt;" onclick="document.getElementById('load').style.display='block'" />
+      </form><div id="load"></div></body></html>`;
+    expect(parseAvisoContinuar(html, url)?.fields).toEqual({ v: "1", "f:ok": "Continuar >>" });
+  });
+
   it("sem Continuar (ou só 'não visualizar') devolve null", () => {
     const only = `<html><body><form action="/x"><input type="submit" name="n" value="Não visualizar mais essa mensagem" /></form></body></html>`;
     expect(parseAvisoContinuar(only, url)).toBeNull();

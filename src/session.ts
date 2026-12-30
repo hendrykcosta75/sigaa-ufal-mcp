@@ -268,9 +268,10 @@ export class SigaaSession {
           const aviso = parseAvisoContinuar(page.text, page.url);
           // Aviso com outro botão (Ciente, OK...): segue para o GET direto do portal abaixo.
           if (!aviso) break;
-          if (!new URL(aviso.action).pathname.startsWith("/sigaa/")) {
-            throw new SigaaError("aviso depois do login com destino inesperado");
-          }
+          // Destino só dentro de /sigaa/, sem ";" (fora o jsessionid), "%" nem barra invertida, que desviem a rota
+          // no container. Senão nada é enviado e segue o GET direto do portal.
+          const destino = new URL(aviso.action).pathname.replace(/;jsessionid=[^/]*$/i, "");
+          if (!destino.startsWith("/sigaa/") || /[;%\\]/.test(destino)) break;
           page = await this.http.post(aviso.action, aviso.fields, page.url);
           kind = classifyPage(page.text, page.url);
         } else {

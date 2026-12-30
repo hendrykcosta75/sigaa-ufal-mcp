@@ -1,5 +1,6 @@
 /** Tela de login, resultado do login e escolha de vínculo. */
 import { formFromElement, formFromOnclick, loadHtml, type JsfForm } from "./jsf.js";
+import { ACAO_DE_ESCRITA } from "./menu.js";
 import { normalize, oneLine } from "./text.js";
 import { ParseError } from "../errors.js";
 
@@ -40,12 +41,7 @@ export function classifyPage(html: string, url: string): PageKind {
     if (/usuario e\/ou senha invalidos|senha invalida|usuario invalido/.test(text)) return "login-invalido";
     return "tela-login";
   }
-  if (
-    path.toLowerCase().includes("telaavisologon") ||
-    (continueButtons($).length > 0 && /nao visualizar mais/.test(`${text} ${buttonLabels($)}`))
-  ) {
-    return "aviso-logon";
-  }
+  if (path.toLowerCase().includes("telaavisologon")) return "aviso-logon";
   if (path.includes("vinculos") || /escolha (o|um) vinculo|selecione (o|um) vinculo/.test(text)) {
     return "escolha-vinculo";
   }
@@ -56,12 +52,23 @@ export function classifyPage(html: string, url: string): PageKind {
   ) {
     return "portal-discente";
   }
+  // Aviso fora da URL de costume: só pelos botões (Continuar + Não visualizar), nunca pelo texto,
+  // que no portal pode vir de notícia de turma.
+  if (!$(PORTAL_MARKS).length && continueButtons($).length > 0 && NAO_VISUALIZAR.test(buttonLabels($))) {
+    return "aviso-logon";
+  }
   return "desconhecida";
 }
 
-const CONTINUAR = /^continuar\b/;
-const NAO_VISUALIZAR = /nao (visualizar|exibir|mostrar)/;
+const PORTAL_MARKS = "#portal-discente, #turmas-portal, #avaliacao-portal, #agenda-docente";
+/** Só avanço neutro: "Continuar", "Continuar >>", "Continuar »", "Continuar para o portal". */
+const CONTINUAR = /^continuar(?:\s*(?:>+|»|para o (?:portal|sistema)))?$/;
+/** "Não visualizar mais" e parecidos gravam preferência; também casa nomes como btnNaoVisualizar. */
+const NAO_VISUALIZAR = /nao ?(visualizar|exibir|mostrar)/i;
 const BUTTONS = "input[type='submit'], input[type='button'], button, a[onclick]";
+/** Campos em que a pessoa responde algo: um form com eles não é só um aviso e nunca é enviado. */
+const ENTRADA_DE_DADOS =
+  "select, textarea, input:not([type='hidden' i]):not([type='submit' i]):not([type='button' i]):not([type='image' i]):not([type='reset' i])";
 
 function buttonLabel(node: ReturnType<ReturnType<typeof loadHtml>>): string {
   return normalize(oneLine(node.is("input") ? (node.attr("value") ?? "") : node.text()));
@@ -75,11 +82,28 @@ function buttonLabels($: ReturnType<typeof loadHtml>): string {
     .join(" ");
 }
 
-/** Botões ou links "Continuar" de um aviso, nunca o "Não visualizar mais" (que grava preferência). */
+/** Controle que envia o form de fato: submit, <button> que não seja button/reset, ou link JSF (jsfcljs). */
+function submitsForm(node: ReturnType<ReturnType<typeof loadHtml>>): boolean {
+  if (node.is("input")) return (node.attr("type") ?? "").toLowerCase() === "submit";
+  if (node.is("button")) return !["button", "reset"].includes((node.attr("type") ?? "submit").toLowerCase());
+  return /jsfcljs/.test(node.attr("onclick") ?? "");
+}
+
+/**
+ * Botões ou links "Continuar" de um aviso. Nunca o "Não visualizar mais" (grava preferência) nem
+ * controle cujo nome, id ou onclick indique escrita (salvar, confirmar, enviar...).
+ */
 function continueButtons($: ReturnType<typeof loadHtml>) {
   return $(BUTTONS).filter((_, el) => {
-    const label = buttonLabel($(el));
-    return CONTINUAR.test(label) && !NAO_VISUALIZAR.test(label);
+    const node = $(el);
+    const label = buttonLabel(node);
+    const ids = `${node.attr("name") ?? ""} ${node.attr("id") ?? ""} ${node.attr("onclick") ?? ""}`;
+    return (
+      CONTINUAR.test(label) &&
+      submitsForm(node) &&
+      !NAO_VISUALIZAR.test(`${label} ${ids}`) &&
+      !ACAO_DE_ESCRITA.test(`${label} ${ids}`)
+    );
   });
 }
 
@@ -87,16 +111,25 @@ function continueButtons($: ReturnType<typeof loadHtml>) {
  * Tela de aviso depois do login (telaAvisoLogon.jsf: questionários, comunicados).
  * Monta o envio do botão "Continuar", como o clique no navegador: campos do formulário
  * (com o ViewState) mais o nome/valor do botão, ou o objeto do onclick JSF.
- * Sem um "Continuar" utilizável devolve null: quem chama tenta o GET direto do portal.
+ * Sem um "Continuar" utilizável, ou se o form tiver campos de resposta (questionário, termo, caixa
+ * marcada), devolve null: nada é enviado e quem chama tenta o GET direto do portal.
  */
 export function parseAvisoContinuar(html: string, pageUrl: string): JsfForm | null {
   const $ = loadHtml(html);
   const button = continueButtons($).first();
   if (!button.length) return null;
   const onclick = button.attr("onclick") ?? "";
-  if (/jsfcljs|getElementById/.test(onclick)) return formFromOnclick($, onclick, pageUrl);
-  const form = button.closest("form");
-  if (!form.length) return null;
+  const isLink = button.is("a");
+  const formId = isLink ? onclick.match(/getElementById\(\s*'([^']+)'\s*\)/)?.[1] : undefined;
+  const form = isLink
+    ? $("form")
+        .filter(
+          (_, el) => formId !== undefined && ($(el).attr("id") === formId || $(el).attr("name") === formId),
+        )
+        .first()
+    : button.closest("form");
+  if (!form.length || form.find(ENTRADA_DE_DADOS).length > 0) return null;
+  if (isLink) return formFromOnclick($, onclick, pageUrl);
   const base = formFromElement($, form, pageUrl);
   const name = button.attr("name");
   if (name) base.fields[name] = button.attr("value") ?? "";
