@@ -80,7 +80,7 @@ O núcleo (`src/executor-entry.ts`) não usa nada do Node, então também roda c
 - a sessão e o controle de logins ficam no cache da conta do Executor, não em disco;
 - histórico e comprovante voltam em base64 (com `tipo` HTML ou PDF), em vez de um caminho local.
 
-Para gerar o pacote: `npm run bundle:executor` (sai em `dist-executor/sigaa-core.js`).
+Para gerar o pacote: `npm run bundle:executor` (sai em `dist-executor/sigaa-core.js`). O arquivo é autocontido: leva cheerio, parse5 e o resto do parser já nas versões corrigidas deste repositório (com as `overrides`), então o app do Executor só declara `apps` no `package.json` e não depende de o build de lá respeitar as `overrides`.
 
 > Publicar uma versão nova do app pode zerar o cache da conta. Aí a próxima chamada faz **um** login novo; evite publicar várias versões seguidas enquanto testa com a conta real.
 

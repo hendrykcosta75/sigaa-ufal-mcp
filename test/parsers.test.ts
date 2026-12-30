@@ -3,7 +3,13 @@ import { BASE, fixture } from "./helpers.js";
 import { clean, normalize, oneLine, parseBrDates, parseNumber } from "../src/parsers/text.js";
 import { decodeHorario } from "../src/parsers/horario.js";
 import { formFromOnclick, loadHtml, parseJsObjectLiteral } from "../src/parsers/jsf.js";
-import { chooseBond, classifyPage, parseBondChoices, parseLoginForm } from "../src/parsers/login.js";
+import {
+  chooseBond,
+  classifyPage,
+  parseAvisoContinuar,
+  parseBondChoices,
+  parseLoginForm,
+} from "../src/parsers/login.js";
 import {
   parseAtividadesPortal,
   parsePerfil,
@@ -573,5 +579,83 @@ describe("achados da revisão", () => {
       <tr><td>COMP001 - ALGORITMOS</td><td>APROVADO</td></tr></table>`;
     const b = parseBoletim(html);
     expect(b[0]!.disciplinas.map((d) => d.disciplina)).toEqual(["ALGORITMOS"]);
+  });
+});
+
+describe("aviso depois do login", () => {
+  const url = `${BASE}/sigaa/telaAvisoLogon.jsf`;
+
+  it("classifica pela URL e pelo conteúdo", () => {
+    expect(classifyPage(fixture("aviso-logon.html"), url)).toBe("aviso-logon");
+    expect(classifyPage(fixture("aviso-logon.html"), `${BASE}/sigaa/outra.jsf`)).toBe("aviso-logon");
+    expect(classifyPage("<html><body><p>Aviso qualquer</p></body></html>", `${BASE}/sigaa/avisos.jsf`)).toBe(
+      "desconhecida",
+    );
+  });
+
+  it("monta o POST do Continuar com ViewState e o botão, sem o 'não visualizar'", () => {
+    const form = parseAvisoContinuar(fixture("aviso-logon.html"), url)!;
+    expect(form.action).toBe(url);
+    expect(form.fields).toEqual({
+      formAviso: "formAviso",
+      "formAviso:btnContinuar": "Continuar >>",
+      "javax.faces.ViewState": "j_id9",
+    });
+  });
+
+  it("aceita Continuar como link JSF (jsfcljs) e botão <button>", () => {
+    const link = `<html><body><form id="f" name="f" action="/sigaa/telaAvisoLogon.jsf" method="post">
+      <input type="hidden" name="javax.faces.ViewState" value="v1" />
+      <a href="#" onclick="if(typeof jsfcljs == 'function'){jsfcljs(document.getElementById('f'),{'f:nao':'f:nao'},'');}return false">Não visualizar mais</a>
+      <a href="#" onclick="if(typeof jsfcljs == 'function'){jsfcljs(document.getElementById('f'),{'f:cont':'f:cont'},'');}return false">Continuar &gt;&gt;</a>
+      </form></body></html>`;
+    expect(parseAvisoContinuar(link, url)?.fields).toEqual({
+      "javax.faces.ViewState": "v1",
+      "f:cont": "f:cont",
+    });
+    const button = `<html><body><form action="/sigaa/telaAvisoLogon.jsf"><input type="hidden" name="a" value="1" />
+      <button name="ok" value="x">Continuar</button></form></body></html>`;
+    expect(parseAvisoContinuar(button, url)?.fields).toEqual({ a: "1", ok: "x" });
+  });
+
+  it("conteúdo do portal com 'não visualizar mais' e um Continuar não vira aviso", () => {
+    const portal = fixture("portal-ufal.html").replace(
+      "</body>",
+      `<p>Notícia: clique em não visualizar mais</p><form action="/sigaa/x.jsf"><input type="submit" value="Continuar" /></form></body>`,
+    );
+    expect(classifyPage(portal, `${BASE}/sigaa/portais/discente/discente.jsf`)).toBe("portal-discente");
+  });
+
+  it("recusa Continuar com escrita, preferência, link sem jsfcljs ou form com campos de resposta", () => {
+    const page = (inner: string) =>
+      `<html><body><form id="f" action="/sigaa/telaAvisoLogon.jsf"><input type="hidden" name="javax.faces.ViewState" value="v" />${inner}</form></body></html>`;
+    const recusados = [
+      `<input type="submit" name="f:ok" value="Continuar e aceitar" />`,
+      `<input type="submit" name="f:ok" value="Continuar para o questionário" />`,
+      `<input type="submit" name="f:btnNaoVisualizar" value="Continuar" />`,
+      `<input type="submit" name="f:confirmar" value="Continuar" />`,
+      `<input type="button" name="f:ok" value="Continuar" />`,
+      `<button type="button" name="f:ok">Continuar</button>`,
+      `<a href="#" onclick="mostrar()">Continuar</a>`,
+      `<input type="checkbox" name="f:nao" checked /><input type="submit" name="f:ok" value="Continuar" />`,
+      `<select name="f:r"><option>1</option></select><input type="submit" name="f:ok" value="Continuar" />`,
+      `<textarea name="f:t"></textarea><input type="submit" name="f:ok" value="Continuar" />`,
+      `<input name="f:t" /><input type="submit" name="f:ok" value="Continuar" />`,
+    ];
+    for (const inner of recusados) expect(parseAvisoContinuar(page(inner), url), inner).toBeNull();
+  });
+
+  it("submit com onclick auxiliar (sem jsfcljs) envia o form com nome/valor do botão", () => {
+    const html = `<html><body><form id="f" action="/sigaa/telaAvisoLogon.jsf"><input type="hidden" name="v" value="1" />
+      <input type="submit" name="f:ok" value="Continuar &gt;&gt;" onclick="document.getElementById('load').style.display='block'" />
+      </form><div id="load"></div></body></html>`;
+    expect(parseAvisoContinuar(html, url)?.fields).toEqual({ v: "1", "f:ok": "Continuar >>" });
+  });
+
+  it("sem Continuar (ou só 'não visualizar') devolve null", () => {
+    const only = `<html><body><form action="/x"><input type="submit" name="n" value="Não visualizar mais essa mensagem" /></form></body></html>`;
+    expect(parseAvisoContinuar(only, url)).toBeNull();
+    const outside = `<html><body><button>Continuar</button></body></html>`;
+    expect(parseAvisoContinuar(outside, url)).toBeNull();
   });
 });

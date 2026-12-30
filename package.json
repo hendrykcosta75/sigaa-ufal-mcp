@@ -22,7 +22,7 @@
     "test:coverage": "vitest run --coverage",
     "check-login": "node --env-file=.env dist/check-login.js",
     "smoke": "node --env-file=.env dist/smoke.js",
-    "bundle:executor": "esbuild src/executor-entry.ts --bundle --format=esm --platform=neutral --target=es2022 --minify-syntax --minify-whitespace --legal-comments=none --external:cheerio --external:cheerio/slim --external:parse5 --external:parse5-htmlparser2-tree-adapter --external:domhandler --outfile=dist-executor/sigaa-core.js"
+    "bundle:executor": "esbuild src/executor-entry.ts --bundle --format=esm --platform=neutral --main-fields=module,main --conditions=import --target=es2022 --minify-syntax --minify-whitespace --legal-comments=none --outfile=dist-executor/sigaa-core.js"
   },
   "engines": {
     "node": ">=22"

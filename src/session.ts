@@ -14,6 +14,7 @@
 import {
   classifyPage,
   chooseBond,
+  parseAvisoContinuar,
   parseBondChoices,
   parseLoginForm,
   type PageKind,
@@ -23,6 +24,8 @@ import type { HttpResponse, SigaaHttp } from "./http.js";
 
 export const PORTAL_PATH = "/sigaa/portais/discente/discente.jsf";
 export const LOGIN_PAGE_PATH = "/sigaa/verTelaLogin.do";
+/** Máximo de telas intermediárias (vínculo, avisos) seguidas depois do POST de login. */
+const MAX_POST_LOGIN_STEPS = 4;
 
 export interface Credentials {
   username: string;
@@ -247,16 +250,32 @@ export class SigaaSession {
       page = await this.http.post(form.action, form.fields, loginPage.url);
 
       kind = classifyPage(page.text, page.url);
-      if (kind === "escolha-vinculo") {
-        const bond = chooseBond(parseBondChoices(page.text, page.url), this.creds.matricula);
-        if (bond) {
-          page = await this.http.get(bond.url, page.url);
+      // Telas entre o login e o portal: escolha de vínculo e avisos (questionários). Limite de
+      // etapas para um aviso que volte sempre não virar laço.
+      for (let step = 0; step < MAX_POST_LOGIN_STEPS && lockReason === null; step++) {
+        if (kind === "escolha-vinculo") {
+          const bond = chooseBond(parseBondChoices(page.text, page.url), this.creds.matricula);
+          if (bond) {
+            page = await this.http.get(bond.url, page.url);
+            kind = classifyPage(page.text, page.url);
+          } else {
+            lockKind = "vinculo";
+            lockReason = this.creds.matricula
+              ? "a matrícula configurada não corresponde a nenhum vínculo de discente da conta"
+              : "nenhum vínculo de discente encontrado";
+          }
+        } else if (kind === "aviso-logon") {
+          const aviso = parseAvisoContinuar(page.text, page.url);
+          // Aviso com outro botão (Ciente, OK...): segue para o GET direto do portal abaixo.
+          if (!aviso) break;
+          // Destino só dentro de /sigaa/, sem ";" (fora o jsessionid), "%" nem barra invertida, que desviem a rota
+          // no container. Senão nada é enviado e segue o GET direto do portal.
+          const destino = new URL(aviso.action).pathname.replace(/;jsessionid=[^/]*$/i, "");
+          if (!destino.startsWith("/sigaa/") || /[;%\\]/.test(destino)) break;
+          page = await this.http.post(aviso.action, aviso.fields, page.url);
           kind = classifyPage(page.text, page.url);
         } else {
-          lockKind = "vinculo";
-          lockReason = this.creds.matricula
-            ? "a matrícula configurada não corresponde a nenhum vínculo de discente da conta"
-            : "nenhum vínculo de discente encontrado";
+          break;
         }
       }
       if (lockReason === null) {
