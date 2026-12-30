@@ -1,5 +1,5 @@
 /** Tela de login, resultado do login e escolha de vínculo. */
-import { formFromElement, loadHtml, type JsfForm } from "./jsf.js";
+import { formFromElement, formFromOnclick, loadHtml, type JsfForm } from "./jsf.js";
 import { normalize, oneLine } from "./text.js";
 import { ParseError } from "../errors.js";
 
@@ -9,6 +9,7 @@ export type PageKind =
   | "login-bloqueado"
   | "tela-login"
   | "escolha-vinculo"
+  | "aviso-logon"
   | "sessao-expirada"
   | "desconhecida";
 
@@ -39,6 +40,12 @@ export function classifyPage(html: string, url: string): PageKind {
     if (/usuario e\/ou senha invalidos|senha invalida|usuario invalido/.test(text)) return "login-invalido";
     return "tela-login";
   }
+  if (
+    path.toLowerCase().includes("telaavisologon") ||
+    (continueButtons($).length > 0 && /nao visualizar mais/.test(`${text} ${buttonLabels($)}`))
+  ) {
+    return "aviso-logon";
+  }
   if (path.includes("vinculos") || /escolha (o|um) vinculo|selecione (o|um) vinculo/.test(text)) {
     return "escolha-vinculo";
   }
@@ -50,6 +57,49 @@ export function classifyPage(html: string, url: string): PageKind {
     return "portal-discente";
   }
   return "desconhecida";
+}
+
+const CONTINUAR = /^continuar\b/;
+const NAO_VISUALIZAR = /nao (visualizar|exibir|mostrar)/;
+const BUTTONS = "input[type='submit'], input[type='button'], button, a[onclick]";
+
+function buttonLabel(node: ReturnType<ReturnType<typeof loadHtml>>): string {
+  return normalize(oneLine(node.is("input") ? (node.attr("value") ?? "") : node.text()));
+}
+
+/** Rótulos de todos os botões e links clicáveis (o texto do body não inclui o value de inputs). */
+function buttonLabels($: ReturnType<typeof loadHtml>): string {
+  return $(BUTTONS)
+    .map((_, el) => buttonLabel($(el)))
+    .get()
+    .join(" ");
+}
+
+/** Botões ou links "Continuar" de um aviso, nunca o "Não visualizar mais" (que grava preferência). */
+function continueButtons($: ReturnType<typeof loadHtml>) {
+  return $(BUTTONS).filter((_, el) => {
+    const label = buttonLabel($(el));
+    return CONTINUAR.test(label) && !NAO_VISUALIZAR.test(label);
+  });
+}
+
+/**
+ * Tela de aviso depois do login (telaAvisoLogon.jsf: questionários, comunicados).
+ * Monta o envio do botão "Continuar", como o clique no navegador: campos do formulário
+ * (com o ViewState) mais o nome/valor do botão, ou o objeto do onclick JSF.
+ */
+export function parseAvisoContinuar(html: string, pageUrl: string): JsfForm {
+  const $ = loadHtml(html);
+  const button = continueButtons($).first();
+  if (!button.length) throw new ParseError("Aviso depois do login sem botão Continuar.");
+  const onclick = button.attr("onclick") ?? "";
+  if (/jsfcljs|getElementById/.test(onclick)) return formFromOnclick($, onclick, pageUrl);
+  const form = button.closest("form");
+  if (!form.length) throw new ParseError("Botão Continuar fora de formulário.");
+  const base = formFromElement($, form, pageUrl);
+  const name = button.attr("name");
+  if (name) base.fields[name] = button.attr("value") ?? "";
+  return base;
 }
 
 export interface BondChoice {

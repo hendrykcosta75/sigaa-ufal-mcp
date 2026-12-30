@@ -142,6 +142,27 @@ describe("login e sessão", () => {
     expect(fake.log.some((l) => l.path === "/sigaa/escolhaVinculo.do")).toBe(true);
   });
 
+  it("passa pelo aviso depois do login (telaAvisoLogon) com Continuar, sem gravar 'não visualizar'", async () => {
+    const fake = fakeSigaa({ afterLogin: "aviso" });
+    await expect(make(fake).perfil()).resolves.toMatchObject({ nome: "ALUNO DE TESTE" });
+    const post = fake.log.find((l) => l.method === "POST" && l.path === "/sigaa/telaAvisoLogon.jsf");
+    expect(post?.body).toMatchObject({
+      formAviso: "formAviso",
+      "formAviso:btnContinuar": "Continuar >>",
+      "javax.faces.ViewState": "j_id9",
+    });
+    expect(post?.body).not.toHaveProperty("formAviso:btnNaoVisualizar");
+    expect(fake.logins()).toBe(1);
+  });
+
+  it("aviso que volta sempre não vira laço: para no limite e falha com espera", async () => {
+    const fake = fakeSigaa({ afterLogin: "aviso-sempre" });
+    await expect(make(fake).perfil()).rejects.toThrow(/página inesperada/);
+    const posts = fake.log.filter((l) => l.method === "POST" && l.path === "/sigaa/telaAvisoLogon.jsf");
+    expect(posts.length).toBe(4);
+    expect(fake.logins()).toBe(1);
+  });
+
   it("sessão salva expirada leva a um único novo login", async () => {
     const fake = fakeSigaa();
     await make(fake).perfil();

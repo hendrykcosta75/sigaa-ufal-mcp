@@ -3,7 +3,13 @@ import { BASE, fixture } from "./helpers.js";
 import { clean, normalize, oneLine, parseBrDates, parseNumber } from "../src/parsers/text.js";
 import { decodeHorario } from "../src/parsers/horario.js";
 import { formFromOnclick, loadHtml, parseJsObjectLiteral } from "../src/parsers/jsf.js";
-import { chooseBond, classifyPage, parseBondChoices, parseLoginForm } from "../src/parsers/login.js";
+import {
+  chooseBond,
+  classifyPage,
+  parseAvisoContinuar,
+  parseBondChoices,
+  parseLoginForm,
+} from "../src/parsers/login.js";
 import {
   parseAtividadesPortal,
   parsePerfil,
@@ -573,5 +579,49 @@ describe("achados da revisão", () => {
       <tr><td>COMP001 - ALGORITMOS</td><td>APROVADO</td></tr></table>`;
     const b = parseBoletim(html);
     expect(b[0]!.disciplinas.map((d) => d.disciplina)).toEqual(["ALGORITMOS"]);
+  });
+});
+
+describe("aviso depois do login", () => {
+  const url = `${BASE}/sigaa/telaAvisoLogon.jsf`;
+
+  it("classifica pela URL e pelo conteúdo", () => {
+    expect(classifyPage(fixture("aviso-logon.html"), url)).toBe("aviso-logon");
+    expect(classifyPage(fixture("aviso-logon.html"), `${BASE}/sigaa/outra.jsf`)).toBe("aviso-logon");
+    expect(classifyPage("<html><body><p>Aviso qualquer</p></body></html>", `${BASE}/sigaa/avisos.jsf`)).toBe(
+      "desconhecida",
+    );
+  });
+
+  it("monta o POST do Continuar com ViewState e o botão, sem o 'não visualizar'", () => {
+    const form = parseAvisoContinuar(fixture("aviso-logon.html"), url);
+    expect(form.action).toBe(url);
+    expect(form.fields).toEqual({
+      formAviso: "formAviso",
+      "formAviso:btnContinuar": "Continuar >>",
+      "javax.faces.ViewState": "j_id9",
+    });
+  });
+
+  it("aceita Continuar como link JSF (jsfcljs) e botão <button>", () => {
+    const link = `<html><body><form id="f" name="f" action="/sigaa/telaAvisoLogon.jsf" method="post">
+      <input type="hidden" name="javax.faces.ViewState" value="v1" />
+      <a href="#" onclick="if(typeof jsfcljs == 'function'){jsfcljs(document.getElementById('f'),{'f:nao':'f:nao'},'');}return false">Não visualizar mais</a>
+      <a href="#" onclick="if(typeof jsfcljs == 'function'){jsfcljs(document.getElementById('f'),{'f:cont':'f:cont'},'');}return false">Continuar &gt;&gt;</a>
+      </form></body></html>`;
+    expect(parseAvisoContinuar(link, url).fields).toEqual({
+      "javax.faces.ViewState": "v1",
+      "f:cont": "f:cont",
+    });
+    const button = `<html><body><form action="/sigaa/telaAvisoLogon.jsf"><input type="hidden" name="a" value="1" />
+      <button name="ok" value="x">Continuar</button></form></body></html>`;
+    expect(parseAvisoContinuar(button, url).fields).toEqual({ a: "1", ok: "x" });
+  });
+
+  it("sem Continuar (ou só 'não visualizar') falha com ParseError", () => {
+    const only = `<html><body><form action="/x"><input type="submit" name="n" value="Não visualizar mais essa mensagem" /></form></body></html>`;
+    expect(() => parseAvisoContinuar(only, url)).toThrow(ParseError);
+    const outside = `<html><body><button>Continuar</button></body></html>`;
+    expect(() => parseAvisoContinuar(outside, url)).toThrow(ParseError);
   });
 });

@@ -11,7 +11,7 @@ export interface FakeOptions {
   username?: string;
   password?: string;
   /** Resposta do POST de login quando a senha confere (padrão: portal). */
-  afterLogin?: "portal" | "vinculos" | "bloqueado" | "estranha";
+  afterLogin?: "portal" | "vinculos" | "bloqueado" | "estranha" | "aviso" | "aviso-sempre";
   /** Faz o portal responder como sessão expirada na próxima chamada autenticada. */
   expireNext?: () => boolean;
   /** Expira a sessão numa requisição específica (ex.: no POST que abre a turma). */
@@ -58,6 +58,9 @@ export function fakeSigaa(opts: FakeOptions = {}) {
       const after = opts.afterLogin ?? "portal";
       if (after === "vinculos") return redirect("/sigaa/vinculos.jsf", `JSESSIONID=${id}; Path=/`);
       if (after === "bloqueado") return html(fixture("login-bloqueado.html"));
+      if (after === "aviso" || after === "aviso-sempre") {
+        return redirect("/sigaa/telaAvisoLogon.jsf", `JSESSIONID=${id}; Path=/`);
+      }
       if (after === "estranha") {
         live.delete(id);
         return redirect("/sigaa/avisos.jsf", `JSESSIONID=${id}; Path=/`);
@@ -66,6 +69,13 @@ export function fakeSigaa(opts: FakeOptions = {}) {
     }
     if (url.pathname === "/sigaa/vinculos.jsf") return html(fixture("vinculos.html"));
     if (url.pathname === "/sigaa/escolhaVinculo.do") return redirect("/sigaa/portais/discente/discente.jsf");
+    if (url.pathname === "/sigaa/telaAvisoLogon.jsf") {
+      // Continuar com o ViewState libera o portal; "aviso-sempre" devolve o aviso de novo.
+      const continuar = method === "POST" && body["formAviso:btnContinuar"] && body["javax.faces.ViewState"];
+      if (continuar && opts.afterLogin !== "aviso-sempre")
+        return redirect("/sigaa/portais/discente/discente.jsf");
+      return html(fixture("aviso-logon.html"));
+    }
     if (url.pathname === "/sigaa/avisos.jsf") return html("<html><body><p>Aviso qualquer</p></body></html>");
     if (url.pathname === "/sigaa/expirada.jsp") return html("<html><body>Sua sessão expirou</body></html>");
 
@@ -74,6 +84,9 @@ export function fakeSigaa(opts: FakeOptions = {}) {
       return redirect("/sigaa/expirada.jsp");
     }
 
+    if (url.pathname === "/sigaa/portais/discente/discente.jsf" && opts.afterLogin === "aviso-sempre") {
+      return redirect("/sigaa/telaAvisoLogon.jsf");
+    }
     if (url.pathname === "/sigaa/portais/discente/discente.jsf") {
       if (method === "GET") return html(opts.portal ?? fixture("portal.html"));
       if (body.idTurma || body.frontEndIdTurma) return html(fixture("turma-virtual.html"));
