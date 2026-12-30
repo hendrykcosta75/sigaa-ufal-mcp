@@ -11,6 +11,10 @@ updates:
       # Pilha de HTML: sobe junta (parse5 e o adapter precisam da mesma major; ver vendor/domutils-compat).
       html-parser:
         patterns: ["cheerio", "parse5*", "domhandler"]
+    ignore:
+      # typescript-eslint 8.x aceita só typescript <6.1; tirar quando ele suportar o TS 7.
+      - dependency-name: "typescript"
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: github-actions
     directory: /
     schedule:
