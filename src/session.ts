@@ -14,6 +14,7 @@
 import {
   classifyPage,
   chooseBond,
+  avisoDestinoSeguro,
   parseAvisoContinuar,
   parseBondChoices,
   parseLoginForm,
@@ -268,10 +269,8 @@ export class SigaaSession {
           const aviso = parseAvisoContinuar(page.text, page.url);
           // Aviso com outro botão (Ciente, OK...): segue para o GET direto do portal abaixo.
           if (!aviso) break;
-          // Destino só dentro de /sigaa/, sem ";" (fora o jsessionid), "%" nem barra invertida, que desviem a rota
-          // no container. Senão nada é enviado e segue o GET direto do portal.
-          const destino = new URL(aviso.action).pathname.replace(/;jsessionid=[^/]*$/i, "");
-          if (!destino.startsWith("/sigaa/") || /[;%\\]/.test(destino)) break;
+          // Destino fora de um caminho comum em /sigaa/: nada é enviado e segue o GET direto do portal.
+          if (!avisoDestinoSeguro(aviso.action)) break;
           page = await this.http.post(aviso.action, aviso.fields, page.url);
           kind = classifyPage(page.text, page.url);
         } else {

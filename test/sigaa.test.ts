@@ -162,12 +162,15 @@ describe("login e sessão", () => {
     expect(fake.logins()).toBe(1);
   });
 
-  it("aviso com destino que escapa de /sigaa/ (;..) não é enviado: cai no GET do portal", async () => {
-    const fake = fakeSigaa({ afterLogin: "aviso-desvio" });
-    await expect(make(fake).perfil()).resolves.toMatchObject({ nome: "ALUNO DE TESTE" });
-    expect(fake.log.some((l) => l.method === "POST" && !l.path.startsWith("/sigaa/logar.do"))).toBe(false);
-    expect(fake.logins()).toBe(1);
-  });
+  it.each(["/sigaa/..;/outro/acao.do", "/sigaa/x%3b/acao.do", "/outro/acao.do", "/sigaa/..;jsessionid=abc"])(
+    "aviso com destino fora de um caminho comum em /sigaa/ (%s) não é enviado: cai no GET do portal",
+    async (avisoAction) => {
+      const fake = fakeSigaa({ afterLogin: "aviso-desvio", avisoAction });
+      await expect(make(fake).perfil()).resolves.toMatchObject({ nome: "ALUNO DE TESTE" });
+      expect(fake.log.some((l) => l.method === "POST" && !l.path.startsWith("/sigaa/logar.do"))).toBe(false);
+      expect(fake.logins()).toBe(1);
+    },
+  );
 
   it("aviso que volta sempre não vira laço: para no limite e falha com espera", async () => {
     const fake = fakeSigaa({ afterLogin: "aviso-sempre" });
