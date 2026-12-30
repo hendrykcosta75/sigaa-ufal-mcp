@@ -25,7 +25,7 @@ describe("dependências HTML corrigidas (alertas do Dependabot)", () => {
     ["parse5", [8, 1, 1]],
     ["parse5-htmlparser2-tree-adapter", [8, 0, 2]],
     ["parse5-parser-stream", [8, 1, 1]],
-    ["domutils-real", [4, 1, 0]],
+    ["domutils-real", [4, 1, 2]],
     ["css-what", [8, 1, 0]],
     ["domhandler", [6, 0, 1]],
   ])("%s instalado na versão com correção", (pkg, min) => {
